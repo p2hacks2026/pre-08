@@ -1,0 +1,4 @@
+# ローカルの環境変数
+.env
+.env.*
+!.env.example
