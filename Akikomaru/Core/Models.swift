@@ -81,18 +81,33 @@ public struct PlayerState: Codable, Equatable, Sendable {
     public internal(set) var partners: [PartnerSummary] = []
 }
 
+// 親機の列に入る1件。時刻はどれも親機の時計で、その件が確定した時刻（§5.4）。
 public enum GameInput: Codable, Equatable, Sendable {
+    /// 組がそろった時刻
     case touch(PlayerID, PlayerID, matchedAt: Date)
-    case leave(PlayerID)
-    case timeUp
+    /// 「抜けた」が確定した時刻（「抜ける」の確定、または60秒たっても戻らなかった時点）
+    case leave(PlayerID, at: Date)
+    /// 親機の時計で制限時間になった時刻
+    case timeUp(at: Date)
+
+    public var occurredAt: Date {
+        switch self {
+        case let .touch(_, _, matchedAt): return matchedAt
+        case let .leave(_, at): return at
+        case let .timeUp(at): return at
+        }
+    }
 }
 
+// この値は親機の中で使う全員分の知らせ。そのまま送らず、宛先ごとに本人の分だけ組み立てる（§7、2回目で行う）。
 public enum PlayerNotice: Codable, Equatable, Sendable {
     case touchResolved(player: PlayerID, judgmentID: Int, outcome: TouchOutcome)
     case touchRejected(player: PlayerID, judgmentID: Int)
     case playerEnded(player: PlayerID, reason: EndReason)
 }
 
+// この値は全員分なので、そのまま送らず宛先ごとに組み立てる（2回目）。
+// 本人には自分の touchResolved → playerEnded、ほかの参加者には残り人数の変化だけを送る（§7）。
 public struct GameUpdate: Codable, Equatable, Sendable {
     public let notices: [PlayerNotice]
     public let remainingPlayers: Int

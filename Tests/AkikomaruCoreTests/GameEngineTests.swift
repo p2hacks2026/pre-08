@@ -27,6 +27,16 @@ final class GameEngineTests: XCTestCase {
         mutating func touch(_ first: PlayerID, _ second: PlayerID, at time: Date? = nil) -> GameUpdate {
             engine.process(.touch(first, second, matchedAt: time ?? engine.startedAt))
         }
+
+        @discardableResult
+        mutating func leave(_ id: PlayerID, at time: Date? = nil) -> GameUpdate {
+            engine.process(.leave(id, at: time ?? engine.startedAt))
+        }
+
+        @discardableResult
+        mutating func timeUp(at time: Date? = nil) -> GameUpdate {
+            engine.process(.timeUp(at: time ?? engine.endsAt))
+        }
     }
 
     private func round(
@@ -156,16 +166,24 @@ final class GameEngineTests: XCTestCase {
         assertEnded(game, bars[0], .livesOut, total: 6)
     }
 
-    func testU7_matchAfterLimitIsRejectedWithoutChangingPlayers() throws {
+    func testU7_matchAfterLimitIsRejectedAfterTimeUp() throws {
         var game = try round(2)
-        let before = game.engine.players
         let bar = game.ids(.bar)[0]
         let dot = game.ids(.dot)[0]
         let update = game.touch(bar, dot, at: game.engine.endsAt.addingTimeInterval(0.1))
-        XCTAssertEqual(update.notices, [
+        // 時間切れがまだなら先に処理し、組そのものは判定しない（点もライフも組の分は変えない）。
+        XCTAssertEqual(update.notices.count, 4)
+        for id in [bar, dot] {
+            XCTAssertTrue(update.notices.prefix(2).contains(.playerEnded(player: id, reason: .timeUp)))
+        }
+        XCTAssertEqual(Array(update.notices.suffix(2)), [
             .touchRejected(player: bar, judgmentID: 1), .touchRejected(player: dot, judgmentID: 1)
         ])
-        XCTAssertEqual(game.engine.players, before)
+        for id in [bar, dot] {
+            assertEnded(game, id, .timeUp, total: 5)
+            XCTAssertEqual(game[id].lives, 3)
+            XCTAssertTrue(game[id].partners.isEmpty)
+        }
         XCTAssertTrue(game.engine.touchedPairs.isEmpty)
     }
 
@@ -176,7 +194,7 @@ final class GameEngineTests: XCTestCase {
         let question = game.ids(.question)[0]
         game.touch(bars[0], bars[1])
         game.touch(bars[0], bars[2])
-        for id in bars.dropFirst() + dots.dropFirst() { game.engine.process(.leave(id)) }
+        for id in bars.dropFirst() + dots.dropFirst() { game.leave(id) }
         let update = game.touch(bars[0], question)
         XCTAssertEqual(update.remainingPlayers, 0)
         XCTAssertEqual(update.notices[1], .touchResolved(
@@ -192,7 +210,7 @@ final class GameEngineTests: XCTestCase {
         var game = try round(2)
         let bar = game.ids(.bar)[0]
         let dot = game.ids(.dot)[0]
-        let update = game.engine.process(.leave(bar))
+        let update = game.leave(bar)
         XCTAssertEqual(update.notices, [
             .playerEnded(player: bar, reason: .left), .playerEnded(player: dot, reason: .lastOne)
         ])
@@ -291,10 +309,10 @@ final class GameEngineTests: XCTestCase {
         for other in others.prefix(3) { game.touch(question, other) }
         XCTAssertEqual(game[question].points.beforeMultiplier, 12)
         XCTAssertEqual(game[question].points.timeBonus, 0)
-        game.engine.process(.leave(question))
+        game.leave(question)
         assertEnded(game, question, .left, total: 18)
-        game.engine.process(.timeUp)
-        game.engine.process(.leave(question))
+        game.timeUp()
+        game.leave(question)
         assertEnded(game, question, .left, total: 18)
     }
 
@@ -317,7 +335,7 @@ final class GameEngineTests: XCTestCase {
         let bars = game.ids(.bar)
         let dots = game.ids(.dot)
         let question = game.ids(.question)[0]
-        game.engine.process(.leave(dots[0]))
+        game.leave(dots[0])
         let update = game.touch(bars[0], dots[1])
         XCTAssertEqual(update.remainingPlayers, 0)
         for id in [bars[0], dots[1]] { XCTAssertEqual(game[id].finishReason, .completed) }
@@ -328,8 +346,8 @@ final class GameEngineTests: XCTestCase {
         var game = try round(6)
         let bars = game.ids(.bar)
         let dots = game.ids(.dot)
-        game.engine.process(.leave(dots[0]))
-        game.engine.process(.leave(dots[1]))
+        game.leave(dots[0])
+        game.leave(dots[1])
         game.touch(bars[0], dots[2])
         for id in bars.dropFirst() { assertEnded(game, id, .noPair, total: 5) }
     }
@@ -337,7 +355,7 @@ final class GameEngineTests: XCTestCase {
     func testU19_leaveKeepsGameRunningIfBothRolesRemain() throws {
         var game = try round(6)
         let dot = game.ids(.dot)[0]
-        let update = game.engine.process(.leave(dot))
+        let update = game.leave(dot)
         XCTAssertEqual(update, GameUpdate(notices: [.playerEnded(player: dot, reason: .left)], remainingPlayers: 5))
         assertEnded(game, dot, .left, total: 0)
     }
@@ -346,15 +364,15 @@ final class GameEngineTests: XCTestCase {
         var game = try round(4)
         let bars = game.ids(.bar)
         let dots = game.ids(.dot)
-        game.engine.process(.leave(dots[0]))
+        game.leave(dots[0])
         var leaveFirst = game
 
         game.touch(bars[0], dots[1])
-        XCTAssertTrue(game.engine.process(.leave(dots[1])).notices.isEmpty)
+        XCTAssertTrue(game.leave(dots[1]).notices.isEmpty)
         for id in [bars[0], dots[1]] { XCTAssertEqual(game[id].finishReason, .completed) }
         assertEnded(game, bars[1], .lastOne, total: 5)
 
-        leaveFirst.engine.process(.leave(dots[1]))
+        leaveFirst.leave(dots[1])
         assertEnded(leaveFirst, dots[1], .left, total: 0)
         for id in bars { assertEnded(leaveFirst, id, .noPair, total: 5) }
         XCTAssertEqual(leaveFirst.touch(bars[0], dots[1]).notices, [
@@ -445,7 +463,7 @@ final class GameEngineTests: XCTestCase {
             .touchRejected(player: bar, judgmentID: 1), .touchRejected(player: dot, judgmentID: 1)
         ])
         for id in [bar, dot] { assertEnded(game, id, .timeUp, total: 5) }
-        XCTAssertTrue(game.engine.process(.timeUp).notices.isEmpty)
+        XCTAssertTrue(game.timeUp().notices.isEmpty)
         XCTAssertEqual(game.touch(bar, dot).notices.count, 2)
     }
 
@@ -457,6 +475,125 @@ final class GameEngineTests: XCTestCase {
         let tomorrow = Schedule.next(from: evening.addingTimeInterval(0.1))
         XCTAssertEqual(tomorrow.startAt, iso("2026-12-08T00:10:00Z"))
         XCTAssertEqual(tomorrow.deadlineAt, iso("2026-12-08T00:09:00Z"))
+    }
+
+    func testLeaveConfirmedAfterLimitArrivingBeforeTimeUpEndsEveryoneByTimeUp() throws {
+        for offset in [0.0, 1.0] {
+            var game = try round(2)
+            let bar = game.ids(.bar)[0]
+            let dot = game.ids(.dot)[0]
+            // 最後の丸の「抜けた」が制限時間ちょうど以降に確定し、タイマーの時間切れより先に届く。
+            let update = game.leave(dot, at: game.engine.endsAt.addingTimeInterval(offset))
+            XCTAssertEqual(update.notices.count, 2)
+            for id in [bar, dot] {
+                XCTAssertTrue(update.notices.contains(.playerEnded(player: id, reason: .timeUp)))
+            }
+            XCTAssertEqual(update.remainingPlayers, 0)
+            XCTAssertTrue(game.timeUp().notices.isEmpty)
+            for id in [bar, dot] { assertEnded(game, id, .timeUp, total: 5) }
+        }
+    }
+
+    func testLeaveBeforeLimitStillEndsAsLeftWhenTimeUpComesLater() throws {
+        var game = try round(2)
+        let bar = game.ids(.bar)[0]
+        let dot = game.ids(.dot)[0]
+        game.leave(dot, at: game.engine.endsAt.addingTimeInterval(-0.1))
+        XCTAssertTrue(game.timeUp().notices.isEmpty)
+        assertEnded(game, dot, .left, total: 0)
+        assertEnded(game, bar, .lastOne, total: 5)
+    }
+
+    func testDisconnectedLastDotDuringGraceEndsByTimeUp() throws {
+        // §5.4の9: 最後の丸が切れて「抜けた」が未確定のあいだはプレイ中として数え、猶予中の時間切れで終わる。
+        var game = try round(4)
+        let bars = game.ids(.bar)
+        let dots = game.ids(.dot)
+        game.touch(bars[0], dots[0], at: game.engine.endsAt.addingTimeInterval(-120))
+        XCTAssertEqual(game.engine.remainingPlayers, 2)
+        XCTAssertNil(game[dots[1]].finishReason)
+        // 丸は制限時間の30秒前に切れ、猶予（60秒）が満ちる前に時間切れになる。
+        let disconnectedAt = game.engine.endsAt.addingTimeInterval(-30)
+        let update = game.timeUp()
+        XCTAssertEqual(update.notices.count, 2)
+        XCTAssertTrue(update.notices.contains(.playerEnded(player: bars[1], reason: .timeUp)))
+        XCTAssertTrue(update.notices.contains(.playerEnded(player: dots[1], reason: .timeUp)))
+        // 猶予が満ちて届いた「抜けた」は、先に確定した時間切れを変えない。
+        let graceEnd = disconnectedAt.addingTimeInterval(Rules.disconnectGrace)
+        XCTAssertTrue(game.leave(dots[1], at: graceEnd).notices.isEmpty)
+        for id in [bars[1], dots[1]] { assertEnded(game, id, .timeUp, total: 5) }
+    }
+
+    func testRankingConflictPrefersConfirmedThenTheRecordHeldFirst() {
+        let monday = iso("2026-12-06T15:00:00Z")
+        let a = UUID()
+        func entry(_ points: Int, _ time: Date, provisional: Bool) -> ScoreEntry {
+            ScoreEntry(sessionID: "one", playerID: a, nickname: "a", points: points,
+                       startedAt: time, isProvisional: provisional)
+        }
+        let later = monday.addingTimeInterval(60)
+        let cases: [([ScoreEntry], Int)] = [
+            ([entry(50, later, provisional: true), entry(10, monday, provisional: false)], 10),
+            ([entry(10, monday, provisional: false), entry(50, later, provisional: true)], 10),
+            // 同じ扱いどうしは先に持っていた記録を残す。点の高さや時刻では選ばない。
+            ([entry(10, monday, provisional: false), entry(30, later, provisional: false)], 10),
+            ([entry(30, later, provisional: false), entry(10, monday, provisional: false)], 30),
+            ([entry(7, monday, provisional: true), entry(9, later, provisional: true)], 7)
+        ]
+        for (entries, points) in cases {
+            XCTAssertEqual(Ranking.thisWeek(entries, now: monday).map(\.points), [points])
+        }
+    }
+
+    func testCancellationAwardOfTwoIsNotMultiplied() {
+        var rules = Rules.realtime
+        rules.participationAward = 2
+        let final = Scoring.finalized(
+            Scoring.participationAward(rules: rules), kind: .realtime, slot: Rules.Slot(hour: 9, minute: 10)
+        )
+        XCTAssertEqual(final.participation, 2)
+        XCTAssertEqual(final.timeBonus, 0)
+        XCTAssertEqual(final.total, 2)
+    }
+
+    func testTimeBonusOnlyAtFixedJSTSlots() throws {
+        // 2026-12-07（JST）の11回。9:10と18:00だけ1.5倍。
+        let times = ["00:10", "00:40", "01:50", "02:20", "04:20", "04:50",
+                     "06:00", "06:30", "07:40", "08:10", "09:00"]
+        for utc in times {
+            let startAt = iso("2026-12-07T\(utc):00Z")
+            let occurrence = Schedule.next(from: startAt)
+            XCTAssertEqual(occurrence.startAt, startAt)
+            let slot = occurrence.slot
+            let hasBonus = (slot.hour, slot.minute) == (9, 10) || (slot.hour, slot.minute) == (18, 0)
+            var game = try round(2, slot: slot)
+            let bar = game.ids(.bar)[0]
+            game.touch(bar, game.ids(.dot)[0])
+            XCTAssertEqual(game[bar].points.total, hasBonus ? 15 : 10, "\(slot.hour):\(slot.minute)")
+        }
+        XCTAssertTrue(Rules.Slot(hour: 9, minute: 10).hasTimeBonus)
+        XCTAssertTrue(Rules.Slot(hour: 18, minute: 0).hasTimeBonus)
+        XCTAssertFalse(Rules.Slot(hour: 9, minute: 40).hasTimeBonus)
+    }
+
+    func testDemoLineupProblemsAreReportedInsteadOfCastingAsQuestion() {
+        XCTAssertEqual(DemoCasting.problem(in: ["みのり", "しんのすけ", "たろう"]), nil)
+        XCTAssertEqual(DemoCasting.problem(in: ["みのり", "しんのすけ"]), nil)
+        XCTAssertEqual(DemoCasting.problem(in: ["みのリ", "しんのすけ", "たろう"]), .missing(name: "みのり"))
+        XCTAssertEqual(DemoCasting.problem(in: ["みのり", "みのり", "しんのすけ"]), .duplicated(name: "みのり"))
+        XCTAssertEqual(DemoCasting.problem(in: ["みのり", "しんのすけ", "a", "b"]), .tooManyPlayers(max: 3))
+        XCTAssertEqual(DemoCasting.scriptedRole(for: "みのり"), .bar)
+        XCTAssertEqual(DemoCasting.scriptedRole(for: "しんのすけ"), .dot)
+        XCTAssertNil(DemoCasting.scriptedRole(for: "みのリ"))
+        XCTAssertFalse(DemoLineupProblem.unscriptedNickname("みのリ").message.isEmpty)
+
+        var rng = SeededGenerator()
+        let lineup = ["みのリ", "しんのすけ", "3人目"].map { Participant(nickname: $0) }
+        XCTAssertThrowsError(try GameEngine(
+            participants: lineup, kind: .manual, startedAt: start, isDemo: true, rng: &rng
+        )) { error in
+            XCTAssertEqual(error as? GameEngine.SetupError, .invalidDemoLineup(.missing(name: "みのり")))
+        }
     }
 
     private func iso(_ timestamp: String) -> Date {

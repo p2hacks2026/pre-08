@@ -140,12 +140,17 @@ final class MockQuestController: ObservableObject, QuestControlling {
         // 仕様外: デモの手動開始は F10 の3人台本。画面確認用の各台本は通常の配役を使う。
         let demoRun = manual && isDemoMode
         if manual && script == .cancelled && !demoRun {
-            state = .joinFailed(message: "手動開始には2人以上必要です")
+            state = .joinFailed(message: "手動開始には\(Rules.minimumPlayers)人以上必要です")
+            return
+        }
+        // 自分のニックネームが台本の名前と合わなければ「？」へ回さず、理由を出す。
+        if demoRun, DemoCasting.scriptedRole(for: nickname) == nil {
+            state = .joinFailed(message: DemoLineupProblem.unscriptedNickname(nickname).message)
             return
         }
         let count: Int
         if demoRun {
-            count = 3
+            count = Rules.demoMaxPlayers
         } else {
             switch script {
             case .sameMark: count = 4
@@ -175,16 +180,25 @@ final class MockQuestController: ObservableObject, QuestControlling {
 
     private func begin(count: Int, manual: Bool, demoRun: Bool) {
         let xp = isDemoMode ? demoXP : normalXP
+        // 仕様外: デモのほかの2台はMockが演じる。3人目の名前は台本の外ならなんでもよい。
         let names = demoRun ? [Rules.demoBarName, Rules.demoDotName, "3人目"]
             : (1...count).map { "参加者 \($0)" }
         let lineup = names.map {
             Participant(nickname: $0, profile: ["趣味": "音楽"], startingXP: xp)
         }
         var rng = SystemRandomNumberGenerator()
-        guard let game = try? GameEngine(
-            participants: lineup, kind: manual ? .manual : .realtime, startedAt: Date(),
-            slot: manual || isDemoMode ? nil : joinedSlot, isDemo: demoRun, rng: &rng
-        ) else {
+        let game: GameEngine
+        do {
+            game = try GameEngine(
+                participants: lineup, kind: manual ? .manual : .realtime, startedAt: Date(),
+                slot: manual || isDemoMode ? nil : joinedSlot, isDemo: demoRun, rng: &rng
+            )
+        } catch GameEngine.SetupError.invalidDemoLineup(let problem) {
+            joined = false
+            joinedSlot = nil
+            state = .joinFailed(message: problem.message)
+            return
+        } catch {
             joined = false
             joinedSlot = nil
             state = .joinFailed(message: "参加者の配役を決められませんでした")
@@ -197,9 +211,9 @@ final class MockQuestController: ObservableObject, QuestControlling {
         let dots = lineup.map(\.id).filter { game.players[$0]?.role == .dot }
         let question = lineup.first { game.players[$0.id]?.role == .question }?.id
 
-        if demoRun, let question {
+        if demoRun, let question, let me = lineup.first(where: { $0.nickname == nickname }) {
             demoXP = Rules.demoStartXP
-            playerID = lineup.first { $0.nickname == nickname }?.id ?? question
+            playerID = me.id
             nextSteps = [.touch(question, dots[0]), .touch(bars[0], dots[0])]
         } else {
             // 仕様外: 画面確認では台本に必要な役の端末を表示対象にする。
@@ -241,7 +255,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
                 ? QuestionPoints(gained: player.points.question, cap: game.rules.questionCap) : nil
         ))
         if remaining == 0 {
-            handle(process(.timeUp))
+            handle(process(.timeUp(at: Date())))
             return
         }
         later(seconds: 1) {
@@ -259,15 +273,11 @@ final class MockQuestController: ObservableObject, QuestControlling {
         case let .touch(first, second):
             if first == playerID || second == playerID { state = .judging }
             later { controller in
-                let now = Date()
-                if let game = controller.engine, now >= game.endsAt {
-                    controller.handle(controller.process(.timeUp))
-                } else {
-                    controller.handle(controller.process(.touch(first, second, matchedAt: now)))
-                }
+                // 制限時間以上の時刻なら、GameEngine が先に時間切れを処理する。
+                controller.handle(controller.process(.touch(first, second, matchedAt: Date())))
             }
         case let .depart(id):
-            handle(process(.leave(id)))
+            handle(process(.leave(id, at: Date())))
         case .leave:
             openLeaveConfirmation(autoConfirmAfter: Self.screenSeconds)
         }
@@ -283,12 +293,12 @@ final class MockQuestController: ObservableObject, QuestControlling {
         guard case let .confirmingLeave(info) = state, let game = engine, let id = playerID else { return }
         let remaining = max(0, Int(ceil(game.endsAt.timeIntervalSinceNow)))
         if remaining == 0 {
-            handle(process(.timeUp))
+            handle(process(.timeUp(at: Date())))
             return
         }
         if ticks == 0 {
             if info.isConfirmingLeave {
-                handle(process(.leave(id)))
+                handle(process(.leave(id, at: Date())))
             } else {
                 confirmLeave()
             }

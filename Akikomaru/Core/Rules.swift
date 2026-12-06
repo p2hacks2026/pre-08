@@ -8,6 +8,11 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let demoStartXP = 25
     public static let demoBarName = "みのり"
     public static let demoDotName = "しんのすけ"
+    // 仕様外: デモは台本の3人（棒・丸・「？」）まで。
+    public static let demoMaxPlayers = 3
+    public static let timeZoneIdentifier = "Asia/Tokyo"
+    // ランキングの週は月曜0:00（JST）から。Calendar の曜日番号で 1 = 日曜、2 = 月曜。
+    public static let weekStartWeekday = 2
     public static let entryLeadTime: TimeInterval = 60
     public static let disconnectGrace: TimeInterval = 60
     public static let firstLevel = 1

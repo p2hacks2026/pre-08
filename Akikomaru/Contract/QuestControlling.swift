@@ -36,7 +36,7 @@ struct SearchInfo: Codable, Equatable, Sendable {
     let proximity: Proximity
     let lives: Int?
     let questionPoints: QuestionPoints?
-    // 仕様外: S09 の「確認中」を同じ画面状態で表す。
+    // 仕様外: S09 の「確認中」を同じ画面状態で表す。§6への追記は文書の回で行う。
     var isConfirmingLeave = false
 }
 
@@ -50,6 +50,7 @@ struct ResultInfo: Codable, Equatable, Sendable {
     let levelBefore: Int
     let levelAfter: Int
     let partners: [PartnerSummary]
+    // 仮の結果（§5.8）かどうか。§6への追記は文書の回で行う。
     let isProvisional: Bool
 }
 

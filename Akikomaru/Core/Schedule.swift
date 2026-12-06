@@ -9,8 +9,8 @@ public enum Schedule {
 
     static var jstCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
-        calendar.firstWeekday = 2 // Monday (Gregorian weekday index)
+        calendar.timeZone = TimeZone(identifier: Rules.timeZoneIdentifier)!
+        calendar.firstWeekday = Rules.weekStartWeekday
         return calendar
     }
 

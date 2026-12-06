@@ -33,14 +33,11 @@ public enum Ranking {
         let week = Schedule.jstCalendar.dateInterval(of: .weekOfYear, for: now)!
         var unique: [String: ScoreEntry] = [:]
         for entry in entries {
-            if let existing = unique[entry.scoreID] {
-                if existing.isProvisional != entry.isProvisional {
-                    if entry.isProvisional { continue }
-                } else {
-                    // 仕様外: 同じ確定度の衝突では開始時刻、点、名前の順で大きい記録を採用する。
-                    if (existing.startedAt, existing.points, existing.nickname)
-                        >= (entry.startedAt, entry.points, entry.nickname) { continue }
-                }
+            // 同じ得点IDがぶつかったら、確定を仮より優先する（§8）。
+            // 仕様外: 同じ扱いどうしなら先に持っていた記録を残す。点の高さや時刻では選ばない。
+            if let existing = unique[entry.scoreID],
+               !(existing.isProvisional && !entry.isProvisional) {
+                continue
             }
             unique[entry.scoreID] = entry
         }

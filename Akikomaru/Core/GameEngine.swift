@@ -2,7 +2,8 @@
 
 public struct GameEngine: Sendable {
     public enum SetupError: Error, Equatable {
-        case insufficientPlayers, duplicatePlayer, invalidDemoLineup, invalidFloor
+        case insufficientPlayers, duplicatePlayer, invalidFloor
+        case invalidDemoLineup(DemoLineupProblem)
     }
 
     public let rules: Rules
@@ -36,12 +37,11 @@ public struct GameEngine: Sendable {
 
         let assignments: [(Participant, Role)]
         if isDemo {
+            if let problem = DemoCasting.problem(in: participants.map(\.nickname)) {
+                throw SetupError.invalidDemoLineup(problem)
+            }
             let bars = participants.filter { $0.nickname == Rules.demoBarName }
             let dots = participants.filter { $0.nickname == Rules.demoDotName }
-            // 仕様外: デモは指定名が各1人、任意の3人目が最大1人の配役だけを受け付ける。
-            guard bars.count == 1, dots.count == 1, participants.count <= Rules.minimumPlayers + 1 else {
-                throw SetupError.invalidDemoLineup
-            }
             assignments = participants.map { player in
                 if player.id == bars[0].id { return (player, .bar) }
                 if player.id == dots[0].id { return (player, .dot) }
@@ -90,22 +90,23 @@ public struct GameEngine: Sendable {
         )
     }
 
-    // The caller delivers the host's events serially in queue order.
+    // 親機は列に入った順に1件ずつ渡す。どの入力にも親機の時計での時刻を付ける（§5.4）。
     @discardableResult
     public mutating func process(_ input: GameInput) -> GameUpdate {
         var notices: [PlayerNotice] = []
+        // 制限時間以上の時刻の件は、時間切れがまだなら先に時間切れを処理する（ちょうども時間切れが先、§5.4の1）。
+        // タイマーが遅れて、制限時間後に確定した「抜けた」や組が時間切れより先に届いても、終わり方が変わらない。
+        if input.occurredAt >= endsAt { expire(notices: &notices) }
         switch input {
         case let .touch(first, second, matchedAt):
-            // 制限時間ちょうどでは時間切れを先に確定する。
-            // 仕様外: 同時刻の時間切れはここで補い、次の明示的な時間切れ入力は無視する。
-            if matchedAt == endsAt { expire(notices: &notices) }
             resolve(first, second, matchedAt: matchedAt, notices: &notices)
-        case let .leave(id):
+        case let .leave(id, _):
             if let notice = end(id, reason: .left) {
                 notices.append(notice)
                 closeUnplayable(notices: &notices)
             }
         case .timeUp:
+            // 仕様外: 時間切れは親機の時計で制限時間になったときに列に入る。時刻が制限時間前でも、届いた時点で処理する。
             expire(notices: &notices)
         }
         return GameUpdate(notices: notices, remainingPlayers: remainingPlayers)
@@ -236,5 +237,54 @@ public struct GameEngine: Sendable {
         for id in active {
             if let notice = end(id, reason: reason) { notices.append(notice) }
         }
+    }
+}
+
+/// デモで台本どおりに配役できない理由。画面の joinFailed(message:) にそのまま使える。
+public enum DemoLineupProblem: Error, Equatable, Sendable {
+    /// 台本の名前（みのり・しんのすけ）の人がいない
+    case missing(name: String)
+    /// 台本の名前の人が2人以上いる
+    case duplicated(name: String)
+    /// デモの人数を超えている
+    case tooManyPlayers(max: Int)
+    /// 自分のニックネームが台本の名前と合わない
+    case unscriptedNickname(String)
+
+    public var message: String {
+        switch self {
+        case let .missing(name):
+            return "デモには「\(name)」の人が必要です。ニックネームを確かめてください"
+        case let .duplicated(name):
+            return "「\(name)」の人が2人以上います。デモではどちらか1人にしてください"
+        case let .tooManyPlayers(limit):
+            return "デモは\(limit)人までです"
+        case let .unscriptedNickname(nickname):
+            return "ニックネーム「\(nickname)」はデモの台本にありません。"
+                + "「\(Rules.demoBarName)」か「\(Rules.demoDotName)」にしてください"
+        }
+    }
+}
+
+public enum DemoCasting {
+    /// 台本で決まっている役。台本の名前でなければ nil。
+    public static func scriptedRole(for nickname: String) -> Role? {
+        switch nickname {
+        case Rules.demoBarName: return .bar
+        case Rules.demoDotName: return .dot
+        default: return nil
+        }
+    }
+
+    /// 参加者のニックネームで台本どおりに配役できなければ、その理由を返す。
+    // 仕様外: デモは指定名が各1人、任意の3人目が最大1人の配役だけを受け付ける。
+    public static func problem(in nicknames: [String]) -> DemoLineupProblem? {
+        if nicknames.count > Rules.demoMaxPlayers { return .tooManyPlayers(max: Rules.demoMaxPlayers) }
+        for name in [Rules.demoBarName, Rules.demoDotName] {
+            let count = nicknames.filter { $0 == name }.count
+            if count == 0 { return .missing(name: name) }
+            if count > 1 { return .duplicated(name: name) }
+        }
+        return nil
     }
 }
