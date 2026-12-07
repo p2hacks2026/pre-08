@@ -98,10 +98,55 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try restarted.thisWeek(now: date).map(\.points), [10])
     }
 
+    func testFirstLoadOfAMissingFileIsEmpty() throws {
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        XCTAssertNil(try JSONStore<StoredData>(directory: directory, filename: "store.json").load())
+        XCTAssertNil(try PlayerStore(directory: directory).player())
+        XCTAssertTrue(try RankingStore(directory: directory).entries().isEmpty)
+        XCTAssertTrue(JSONStore<StoredData>.isMissingFile(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))))
+        XCTAssertTrue(JSONStore<StoredData>.isMissingFile(
+            NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileReadNoSuchFile.rawValue)))
+        XCTAssertFalse(JSONStore<StoredData>.isMissingFile(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))))
+    }
+
+    func testOwnConfirmedScoreArrivingFirstDoesNotGetAheadOfResultAndXP() throws {
+        let player = try createPlayer()
+        let session = makeSession("own", player: player)
+        let history = HistoryStore(directory: directory)
+        let ranking = RankingStore(directory: directory)
+        try history.record(session: session,
+                           result: SessionResult(sessionID: session.id, finishReason: .completed,
+                                                 points: PointBreakdown(base: 5), isProvisional: true),
+                           contacts: [])
+        // 確定の得点（10点）が確定のリザルトより先に届く。
+        let confirmedScore = ScoreEntry(sessionID: session.id, playerID: player.id, nickname: player.nickname,
+                                        points: 10, startedAt: session.startedAt)
+        let other = ScoreEntry(sessionID: session.id, playerID: UUID(), nickname: "相手",
+                               points: 7, startedAt: session.startedAt)
+        try ranking.importEntries([confirmedScore, other])
+        let own = try ranking.entries().filter { $0.playerID == player.id }
+        XCTAssertEqual(own.map(\.points), [5])
+        XCTAssertEqual(own.map(\.isProvisional), [true])
+        XCTAssertEqual(try PlayerStore(directory: directory).player()?.totalXP, 5)
+        XCTAssertEqual(try ranking.entries().filter { $0.playerID == other.playerID }.map(\.points), [7])
+
+        // 確定のリザルトを保存すると、得点・XP・履歴が同じ更新で確定になる。
+        try history.record(session: session,
+                           result: SessionResult(sessionID: session.id, finishReason: .completed,
+                                                 points: PointBreakdown(base: 10)),
+                           contacts: [])
+        let confirmed = try ranking.entries().filter { $0.playerID == player.id }
+        XCTAssertEqual(confirmed.map(\.points), [10])
+        XCTAssertEqual(confirmed.map(\.isProvisional), [false])
+        XCTAssertEqual(try PlayerStore(directory: directory).player()?.totalXP, 10)
+        XCTAssertEqual(try ranking.thisWeek(now: session.startedAt).first { $0.playerID == player.id }?.points, 10)
+    }
+
     func testDemoIsIsolatedAndResetsOnEachStart() throws {
         let player = try createPlayer()
         let partner = Participant(nickname: Rules.demoDotName)
-        let session = makeSession("demo", player: player, partners: [partner], isDemo: true)
+        // F10 の手動開始のデモ。再会の集計はリアルタイムの回だけなので空になる。
+        let session = makeSession("demo", player: player, partners: [partner], kind: .manual, isDemo: true)
         let result = SessionResult(sessionID: session.id, finishReason: .completed,
                                    points: PointBreakdown(base: 10, commonBonus: 5))
         let demo = DemoStore(directory: directory)
@@ -113,7 +158,8 @@ final class StoreTests: XCTestCase {
         let played = try DemoStore(directory: directory).load()
         XCTAssertEqual(played.totalXP, 40)
         XCTAssertEqual(played.level, 2)
-        XCTAssertEqual(played.partnerHistory.map(\.completionCount), [1])
+        XCTAssertTrue(played.partnerHistory.isEmpty)
+        XCTAssertEqual(played.history.first?.session.kind, .manual)
         XCTAssertEqual(played.scoreEntries.map(\.points), [15])
 
         let ranking = RankingStore(directory: directory)
@@ -167,8 +213,8 @@ final class StoreTests: XCTestCase {
     }
 
     private func makeSession(_ id: String, player: Player, partners: [Participant] = [],
-                             isDemo: Bool = false) -> Session {
-        Session(id: id, kind: .realtime, startedAt: Date(), participants: [player.participant()] + partners,
+                             kind: SessionKind = .realtime, isDemo: Bool = false) -> Session {
+        Session(id: id, kind: kind, startedAt: Date(), participants: [player.participant()] + partners,
                 isDemo: isDemo)
     }
 

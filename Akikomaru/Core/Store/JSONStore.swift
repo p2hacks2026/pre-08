@@ -9,15 +9,22 @@ public struct JSONStore<Value: Codable> {
         self.file = directory.appendingPathComponent(filename)
     }
 
+    /// まだ保存していなければ nil。権限エラーや壊れた JSON は呼び出し元に返す。
     public func load() throws -> Value? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
         let data: Data
         do {
             data = try Data(contentsOf: file)
-        } catch let error as NSError
-            where error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileReadNoSuchFile.rawValue {
+        } catch let error as NSError where Self.isMissingFile(error) {
+            // 確かめたあとで消えた場合。Mac は Cocoa の fileReadNoSuchFile、Linux の Foundation は POSIX の ENOENT を返す。
             return nil
         }
         return try JSONDecoder().decode(Value.self, from: data)
+    }
+
+    static func isMissingFile(_ error: NSError) -> Bool {
+        (error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileReadNoSuchFile.rawValue)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT))
     }
 
     public func save(_ value: Value) throws {

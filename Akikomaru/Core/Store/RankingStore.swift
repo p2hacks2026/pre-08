@@ -16,8 +16,9 @@ public struct RankingStore {
                 Self.merge(Self.score(for: entry, player: player), into: &scores)
             }
         }
-        // 仕様外: 同じ確定状態の自分の記録はローカルのリザルトを優先する。
-        for entry in data.importedScores.values {
+        // 自分の得点は保存したリザルトからだけ作る。確定の得点は HistoryStore.record で確定のリザルトと
+        // 同じ更新で置き換わるので、ランキングの点と XP・履歴がずれない（§5.8）。
+        for entry in data.importedScores.values where entry.playerID != data.player?.id {
             Self.merge(entry, into: &scores)
         }
         return scores.values.sorted { $0.scoreID < $1.scoreID }
@@ -28,10 +29,14 @@ public struct RankingStore {
     }
 
     /// 通常モードの sessionResults / ledgerSync から受け取った得点を取り込む。
+    /// 自分（PlayerStore の ID）の記録は取り込まない。自分の結果が仮の間は仮の記録が残り、
+    /// 確定の得点は HistoryStore.record で確定のリザルトを保存するときに一緒に置き換わる。
+    /// 他人の記録は確定を優先して取り込む。
     public func importEntries(_ entries: [ScoreEntry]) throws {
         guard !entries.isEmpty else { return }
         try file.update(defaultValue: StoredData()) { data in
-            for entry in entries where !entry.isDemo {
+            let me = data.player?.id
+            for entry in entries where !entry.isDemo && entry.playerID != me {
                 Self.merge(entry, into: &data.importedScores)
             }
         }
