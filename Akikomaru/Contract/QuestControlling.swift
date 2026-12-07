@@ -43,7 +43,8 @@ struct SearchInfo: Codable, Equatable, Sendable {
 typealias OutcomeInfo = TouchOutcome
 
 struct ResultInfo: Codable, Equatable, Sendable {
-    let role: Role
+    // 仮の結果では、開始時に隠されていた役は未確定のまま表示する。
+    let role: Role?
     let reason: FinishReason
     let breakdown: PointBreakdown
     let total: Int
