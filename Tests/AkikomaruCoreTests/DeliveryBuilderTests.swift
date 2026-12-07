@@ -1,0 +1,79 @@
+import Foundation
+import XCTest
+@testable import AkikomaruCore
+
+final class DeliveryBuilderTests: XCTestCase {
+    func testDeliversOnlyOwnOutcomeAndEndsAfterResolution() throws {
+        let participants = (0..<7).map { Participant(nickname: "Player \($0)") }
+        let start = Date()
+        var rng = SystemRandomNumberGenerator()
+        var engine = try GameEngine(participants: participants, kind: .manual, startedAt: start, rng: &rng)
+        let bars = engine.players.filter { $0.value.role == .bar }.map(\.key)
+        let player = try XCTUnwrap(bars.first)
+        let question = try XCTUnwrap(engine.players.first { $0.value.role == .question }?.key)
+        let bystander = try XCTUnwrap(engine.players.first { $0.value.role == .dot }?.key)
+        for other in bars.dropFirst() {
+            engine.process(.touch(player, other, matchedAt: start))
+        }
+        let previousRemaining = engine.remainingPlayers
+        let update = engine.process(.touch(player, question, matchedAt: start))
+        let deliveries = DeliveryBuilder.build(sessionID: "test", update: update, engine: engine,
+                                               previousRemaining: previousRemaining)
+        func messages(to id: PlayerID) -> [PeerMessage.Body] {
+            deliveries.filter { $0.recipient == id }.map(\.message.body)
+        }
+
+        let own = messages(to: player)
+        XCTAssertEqual(own.count, 4)
+        XCTAssertEqual(Array(own.prefix(2)), [
+            .touchResolved(.init(judgmentID: 3, outcome: .touchedQuestion(livesLeft: 0),
+                                 pointsAdded: 1, points: 1, lives: 0, isFinished: true)),
+            .playerEnded(reason: .livesOut, pointsAdded: 5, points: 6)
+        ])
+        XCTAssertEqual(messages(to: question), [
+            .touchResolved(.init(judgmentID: 3, outcome: .gainedAsQuestion(added: 5, total: 5, cap: 50),
+                                 pointsAdded: 5, points: 5, lives: nil, isFinished: false)),
+            .remainingPlayers(6)
+        ])
+        XCTAssertEqual(messages(to: bystander), [.remainingPlayers(6)])
+
+        guard case let .playerResult(result)? = own.dropFirst(2).first else {
+            return XCTFail("Missing personal result")
+        }
+        XCTAssertEqual(result.role, .bar)
+        XCTAssertEqual(result.total, 6)
+        for delivery in deliveries {
+            let data = try JSONEncoder().encode(delivery.message)
+            XCTAssertEqual(try JSONDecoder().decode(PeerMessage.self, from: data), delivery.message)
+            if case .touchResolved = delivery.message.body {
+                let json = String(decoding: data, as: UTF8.self)
+                XCTAssertFalse(json.contains("\"role\""))
+                XCTAssertFalse(json.contains(question.uuidString))
+                XCTAssertFalse(json.contains(player.uuidString))
+            }
+        }
+    }
+
+    func testCompletedPairReceivesMatchingOutcomeAndOwnResults() throws {
+        let participants = [Participant(nickname: "A"), Participant(nickname: "B")]
+        let start = Date()
+        var rng = SystemRandomNumberGenerator()
+        var engine = try GameEngine(participants: participants, kind: .manual, startedAt: start, rng: &rng)
+        let update = engine.process(.touch(participants[0].id, participants[1].id, matchedAt: start))
+        let deliveries = DeliveryBuilder.build(sessionID: "test", update: update, engine: engine,
+                                               previousRemaining: participants.count)
+        for participant in participants {
+            let messages = deliveries.filter { $0.recipient == participant.id }.map(\.message.body)
+            guard messages.count == 3, case let .playerResult(result) = messages[1] else {
+                return XCTFail("Missing personal result")
+            }
+            XCTAssertEqual(messages[0], .touchResolved(.init(
+                judgmentID: 1, outcome: .completed(base: 10, commonBonus: 0, reunionBonus: 0),
+                pointsAdded: 10, points: 10, lives: 3, isFinished: true
+            )))
+            XCTAssertEqual(result.role, engine.players[participant.id]?.role)
+            XCTAssertEqual(result.total, 10)
+            XCTAssertEqual(messages[2], .remainingPlayers(0))
+        }
+    }
+}
