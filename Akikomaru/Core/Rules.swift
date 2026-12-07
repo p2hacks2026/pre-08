@@ -1,8 +1,8 @@
 import Foundation
 
 public struct Rules: Codable, Equatable, Sendable {
-    // start、本人の結果、招待の形式を版 2 から使う。
-    public static let rulesVersion = 2
+    // start、本人の結果、招待の形式を版 2 から、lineupAck（開始XP入り）と start の経過秒数を版 3 から使う。
+    public static let rulesVersion = 3
     public static let minimumPlayers = 2
     public static let floors = [1, 3]
     public static let demoStartXP = 25

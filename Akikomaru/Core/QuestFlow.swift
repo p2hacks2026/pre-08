@@ -92,8 +92,28 @@ struct LineupChoice: Equatable {
     private(set) var waitingFor: PlayerID?
     private(set) var acknowledged: Ack?
     private(set) var committed: Ack?
+    // リアルタイムでは締切の処理（見えている同じ開催枠の参加者の確定）を終えるまで lineupAck を返さない。
+    private(set) var settled = true
+    private var heldLineups: [Ack] = []
 
     init(own: PlayerID) { self.own = own }
+
+    // リアルタイムクエストに参加したとき。締切の処理まで lineup を預かる。
+    mutating func awaitDeadline() {
+        guard committed == nil else { return }
+        settled = false
+    }
+
+    // 締切の処理。見えている参加者のうちいちばん小さいIDを候補にしてから、預かった lineup に答える。
+    mutating func settle(smallestVisible: PlayerID?) -> [Action] {
+        guard !settled else { return [] }
+        settled = true
+        var actions = smallestVisible.map { hear($0) } ?? []
+        let held = heldLineups
+        heldLineups = []
+        for ack in held { actions += receiveLineup(host: ack.host, session: ack.session) }
+        return actions
+    }
 
     var isOwnCandidate: Bool { committed == nil && waitingFor == own }
 
@@ -109,9 +129,13 @@ struct LineupChoice: Equatable {
 
     mutating func receiveLineup(host: PlayerID, session: String) -> [Action] {
         guard committed == nil, host != own else { return [] }
+        let ack = Ack(host: host, session: session)
+        guard settled else {
+            if !heldLineups.contains(ack) { heldLineups.append(ack) }
+            return []
+        }
         var actions = hear(host)
         guard waitingFor == host else { return actions }
-        let ack = Ack(host: host, session: session)
         guard acknowledged != ack else { return actions }
         if let acknowledged { actions.append(.withdraw(acknowledged)) }
         acknowledged = ack
@@ -149,6 +173,8 @@ struct LineupChoice: Equatable {
         waitingFor = nil
         acknowledged = nil
         committed = nil
+        settled = true
+        heldLineups = []
     }
 }
 

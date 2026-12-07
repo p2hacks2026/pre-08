@@ -66,6 +66,8 @@ final class ParticipantService: ObservableObject {
     private var realtimeSettled = false
     private var manualWaitingSince: TimeInterval?
     private var announcedCandidates: [PeerMessage.Hello] = []
+    // 受け取った lineup の人数（締切の処理まで預かった lineup の待機画面に使う）。
+    private var lineupSizes: [String: Int] = [:]
     private var startsAt: TimeInterval = 0
 
     var playerID: PlayerID { id }
@@ -78,6 +80,7 @@ final class ParticipantService: ObservableObject {
     func enter(_ occurrence: Schedule.Occurrence) {
         guard !isBusy, joined == nil, Date() < occurrence.deadlineAt else { return }
         joined = occurrence
+        choice.awaitDeadline()
         publishNickname()
     }
 
@@ -95,6 +98,7 @@ final class ParticipantService: ObservableObject {
         ownSession = nil
         realtimeSettled = false
         manualWaitingSince = nil
+        lineupSizes = [:]
         waitingCount = 0
         publishNickname()
     }
@@ -111,7 +115,11 @@ final class ParticipantService: ObservableObject {
             let visible = eligiblePeers.filter { $0.joinedSlot == slot }
             if visible.count + 1 < Rules.minimumPlayers { cancelRound(slot); return }
             // 締切で見える同じ開催枠の参加者のうち、いちばん小さいIDを親機の候補とみなす（§5.1の2）。
-            if let smallest = HostElection.host(among: visible.map(\.id) + [id]) { hear(smallest) }
+            // それまで預かっていた lineup には、この候補が決まってから答える。
+            let wasOwn = choice.isOwnCandidate
+            perform(choice.settle(smallestVisible: HostElection.host(among: visible.map(\.id) + [id])))
+            afterChoiceChange(wasOwn: wasOwn)
+            if let ack = choice.acknowledged, let size = lineupSizes[ack.session] { waitingCount = size }
             if choice.isOwnCandidate {
                 openHosting(session: QuestFlow.roundID(slot: slot, host: id), candidates: visible, occurrence: joined)
             }
@@ -204,6 +212,7 @@ final class ParticipantService: ObservableObject {
         case .host:
             return
         }
+        lineupSizes[session] = lineup.candidates.count
         let wasOwn = choice.isOwnCandidate
         perform(choice.receiveLineup(host: sender, session: session))
         afterChoiceChange(wasOwn: wasOwn)
@@ -214,6 +223,8 @@ final class ParticipantService: ObservableObject {
 
     private func cancelRound(_ slot: String) {
         let session = QuestFlow.roundID(slot: slot, host: id)
+        // start が届かず中止にしたときは、lineupAck を返した親機に取り消しを送る（親機が開始時に外せるように）。
+        if let ack = choice.acknowledged { perform([.withdraw(ack)]) }
         resetEntry()
         let points = PointBreakdown(participation: Rules.realtime.participationAward)
         let after = Scoring.xp(after: points, startingXP: xp)
@@ -223,6 +234,7 @@ final class ParticipantService: ObservableObject {
     }
 
     private func failManual(_ message: String) {
+        if let ack = choice.acknowledged { perform([.withdraw(ack)]) }
         resetEntry()
         cancelAnnouncement()
         onNotice?(.startFailed(message), PeerMessage.lobbyID)

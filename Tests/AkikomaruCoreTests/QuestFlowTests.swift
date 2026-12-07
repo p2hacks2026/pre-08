@@ -194,4 +194,20 @@ final class QuestFlowTests: XCTestCase {
         let ack = PeerMessage(sessionID: "a", body: .lineupAck(startingXP: 42))
         XCTAssertEqual(try JSONDecoder().decode(PeerMessage.self, from: JSONEncoder().encode(ack)), ack)
     }
+
+    // リアルタイムでは、締切の処理より先に届いた lineup に答えず、見えているいちばん小さいIDの親機にだけ返す。
+    func testRealtimeLineupWaitsForDeadlineAndSmallestVisibleHost() {
+        var choice = LineupChoice(own: c)
+        choice.awaitDeadline()
+        XCTAssertEqual(choice.receiveLineup(host: b, session: "b"), [])
+        XCTAssertEqual(choice.settle(smallestVisible: a), [])
+        XCTAssertEqual(choice.waitingFor, a)
+        XCTAssertFalse(choice.receiveStart(host: b, session: "b").accepted)
+        XCTAssertEqual(choice.receiveLineup(host: a, session: "a"), [.acknowledge(.init(host: a, session: "a"))])
+
+        var alone = LineupChoice(own: c)
+        alone.awaitDeadline()
+        XCTAssertEqual(alone.receiveLineup(host: b, session: "b"), [])
+        XCTAssertEqual(alone.settle(smallestVisible: b), [.acknowledge(.init(host: b, session: "b"))])
+    }
 }
