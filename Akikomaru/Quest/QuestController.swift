@@ -393,11 +393,14 @@ final class QuestController: ObservableObject, QuestControlling {
         records[session] = .init(result: result, provisional: provisional)
         if metadata.isDemo { demoXP = value.xpAfter }
         if let store {
+            let announced = service.priorCompletions
             save {
                 service.xp = try store.players.player()?.totalXP ?? baseXP
                 try refreshHistory()
             }
-            // hello は送り直さない（完成回数は sessionResults を受け取ってから知らせる）。
+            // 完成回数は sessionResults を受け取ってから知らせる。sessionResults が先に届き、自分の保存が
+            // あとで成功したときだけ、知らせる回数が増えるので hello を送り直す。
+            if service.priorCompletions != announced { service.publishNickname() }
         } else {
             service.xp = records.values.filter { !$0.result.session.isDemo }.reduce(baseXP) {
                 Scoring.xp(after: $1.result.value.breakdown, startingXP: $0)

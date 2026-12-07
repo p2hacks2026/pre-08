@@ -54,7 +54,11 @@ struct DebugQuestView: View {
             .navigationTitle("実機試験")
         }
         .preferredColorScheme(.dark)
-        .onAppear { controller.open() }
+        .onAppear {
+            // 再起動後も、保存されているデモ設定でトグルを表示する。
+            demo = controller.service.demo
+            controller.open()
+        }
         .onDisappear { controller.close() }
         .onChange(of: phase) { phase in
             if phase == .background { controller.appDidEnterBackground() }
