@@ -83,6 +83,12 @@ final class QuestRanging: NSObject {
     }
 
     func tick(at now: TimeInterval, canReport: Bool) {
+        if let partner = lockedPartner, let peer = peers[partner],
+           peer.sampledAt.map({ now - $0 > rules.touchGrace }) ?? true {
+            peer.clearHold()
+            releaseLock(apartFrom: partner)
+            needsApart.remove(partner)
+        }
         var nearest: Double?
         for peer in peers.values {
             if let distance = peer.distance, let sampledAt = peer.sampledAt, now - sampledAt <= rules.touchGrace {
@@ -176,12 +182,16 @@ final class QuestRanging: NSObject {
     }
 
     private func sample(_ distance: Double?, from id: PlayerID, peer: Peer) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if lockedPartner == id, let previous = peer.sampledAt, now - previous > rules.touchGrace {
+            releaseLock(apartFrom: id)
+            needsApart.remove(id)
+        }
         peer.distance = distance
         guard let distance, distance.isFinite, distance >= 0 else {
             peer.distance = nil
             return
         }
-        let now = ProcessInfo.processInfo.systemUptime
         peer.sampledAt = now
         restartAttempts[id] = nil
         if distance > rules.touchDistance {
@@ -225,6 +235,9 @@ extension QuestRanging: NISessionDelegate {
                 peer.token = nil
                 if self.lockedPartner == id { self.releaseLock(apartFrom: id) }
             case .timeout:
+                peer.sampledAt = nil
+                if self.lockedPartner == id { self.releaseLock(apartFrom: id) }
+                self.needsApart.remove(id)
                 self.run(peer)
             @unknown default:
                 break

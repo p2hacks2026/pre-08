@@ -3,89 +3,118 @@ import SwiftUI
 
 @MainActor
 struct DebugQuestView: View {
-    @StateObject private var service = ParticipantService()
-    @State private var confirmingLeave = false
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var controller = QuestController()
+    @State private var nickname = ""
+    @State private var demo = false
+    @State private var fastSchedule = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section("接続") {
-                    TextField("ニックネーム", text: $service.nickname)
-                        .disabled(service.sessionID != nil)
-                        .onChange(of: service.nickname) { _ in service.publishNickname() }
-                    ForEach(service.peers.values.sorted { $0.id.uuidString < $1.id.uuidString }, id: \.id) { peer in
-                        Text(peer.nickname.isEmpty ? "名前未設定の端末" : peer.nickname)
-                    }
-                    if service.peers.isEmpty { Text("接続を待っています").foregroundStyle(.secondary) }
-                    if service.isAnnouncingStart { Text("開始の予告中…").foregroundStyle(.secondary) }
-                    Toggle("台本の配役で開始", isOn: $service.demo)
-                        .disabled(service.sessionID != nil)
-                    Button("手動開始") { service.startManually() }
-                        .disabled(!service.canStart)
-                }
-                Section("プレイ状況") {
-                    // 「？」の人にだけ開始時から「？」と出す。棒と丸の人には役を出さない（§5.3）。
-                    if service.isQuestion, service.sessionID != nil {
-                        Text("あなたは「？」です").font(.title2.bold())
-                    }
-                    LabeledContent("階", value: service.floor.map { "\($0)階" } ?? "—")
-                    LabeledContent("近さ", value: proximityLabel)
-                    LabeledContent("距離", value: service.distance.map { String(format: "%.2f m", $0) } ?? "—")
-                    LabeledContent("ライフ", value: service.lives.map { String($0) } ?? "—")
-                    LabeledContent("点", value: "\(service.points)")
-                    LabeledContent("残り人数", value: "\(service.remainingPlayers)")
-                    LabeledContent("残り時間", value: "\(service.secondsLeft)秒")
-                    if service.isJudging { Text("判定中") }
-                    if service.isPlaying {
-                        Button("抜ける") { confirmingLeave = true }
-                    }
-                }
-                if let result = service.result {
-                    Section("リザルト") {
-                        LabeledContent("役", value: roleLabel(result.role))
-                        LabeledContent("結果", value: finishLabel(result.reason))
-                        LabeledContent("合計", value: "\(result.total)点")
-                        LabeledContent("XP", value: "\(result.xpBefore) → \(result.xpAfter)")
-                        LabeledContent("レベル", value: "Lv\(result.levelBefore) → Lv\(result.levelAfter)")
-                    }
-                }
-                Section("通信記録（JST）") {
-                    ForEach(service.logs.reversed()) { entry in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(Self.timestamp.string(from: entry.time))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            Text(entry.text)
+                Section("参加") {
+                    TextField("ニックネーム", text: $nickname)
+                    Button("名前を設定") { controller.setNickname(nickname) }
+                    switch controller.state {
+                    case let .home(info):
+                        LabeledContent("開催（JST）", value: Self.clock.string(from: info.nextStartAt))
+                        LabeledContent("締切（JST）", value: Self.clock.string(from: info.deadlineAt))
+                        LabeledContent("XP", value: "\(info.xp)")
+                        Button(info.isJoined ? "参加を取り消す" : "参加") {
+                            if info.isJoined { controller.cancelJoin() } else { controller.join() }
                         }
+                        .disabled(Date() >= info.deadlineAt || controller.service.isBusy)
+                        Toggle("試験用の開催枠", isOn: $fastSchedule)
+                            .onChange(of: fastSchedule) { controller.useDebugSchedule($0) }
+                            .disabled(info.isJoined || controller.service.isBusy)
+                        Toggle("台本の配役で手動開始", isOn: $demo)
+                            .onChange(of: demo) { controller.setDemoMode($0) }
+                            .disabled(info.isJoined || controller.service.isBusy)
+                        Button("手動開始") { controller.startManually() }
+                            .disabled(info.isJoined || controller.service.isBusy)
+                    default: roundState
                     }
                 }
+                LinkStatus(service: controller.service)
             }
             .navigationTitle("実機試験")
         }
         .preferredColorScheme(.dark)
-        .alert("この回から抜けますか？", isPresented: $confirmingLeave) {
-            Button("抜ける", role: .destructive) { service.leave() }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("終了の点は0点です。それまでに得た点は残ります。")
-        }
-        .onAppear { service.open() }
-        .onDisappear { service.close() }
-    }
-
-    private var proximityLabel: String {
-        switch service.proximity {
-        case .none: return "—"
-        case .near: return "近くにいます"
-        case .veryNear: return "すぐ近くにいます"
+        .onAppear { controller.open() }
+        .onDisappear { controller.close() }
+        .onChange(of: phase) { phase in
+            if phase == .background { controller.appDidEnterBackground() }
+            if phase == .active { controller.appWillEnterForeground() }
         }
     }
 
-    private func roleLabel(_ role: Role) -> String {
+    @ViewBuilder
+    private var roundState: some View {
+        switch controller.state {
+        case .onboarding, .home: EmptyView()
+        case let .joinFailed(message):
+            Text(message)
+            Button("閉じる") { controller.dismissResult() }
+        case let .waiting(seconds, count):
+            Text("開始まで \(seconds)秒（\(count)人）")
+        case let .cancelled(award):
+            Text("中止 · 参加賞 \(award)点")
+            Button("閉じる") { controller.dismissResult() }
+        case let .started(floor, isQuestion):
+            Text("開始 · \(floor)階")
+            if isQuestion { Text("あなたは「？」です") }
+        case let .searching(info):
+            search(info)
+            Button("抜ける") { controller.requestLeave() }
+        case .judging: Text("判定中")
+        case let .outcome(outcome):
+            Text(outcomeLabel(outcome))
+            Button("閉じる") { controller.acknowledgeOutcome() }
+        case let .confirmingLeave(info):
+            search(info)
+            if info.isConfirmingLeave {
+                Text("確認中")
+            } else {
+                Button("抜ける", role: .destructive) { controller.confirmLeave() }
+                Button("取り消す") { controller.cancelLeave() }
+            }
+        case let .ended(reason):
+            Text(finishLabel(.ended(reason)))
+            Button("結果を見る") { controller.acknowledgeOutcome() }
+        case let .result(result):
+            if result.isProvisional { Text("仮の結果") }
+            LabeledContent("役", value: roleLabel(result.role))
+            LabeledContent("結果", value: finishLabel(result.reason))
+            LabeledContent("合計", value: "\(result.total)点")
+            LabeledContent("レベル", value: "Lv\(result.levelBefore) → Lv\(result.levelAfter)")
+            Button("閉じる") { controller.dismissResult() }
+        }
+    }
+
+    @ViewBuilder
+    private func search(_ info: SearchInfo) -> some View {
+        LabeledContent("残り時間", value: "\(info.remainingSeconds)秒")
+        LabeledContent("近さ", value: info.proximity.rawValue)
+        if let lives = info.lives { LabeledContent("ライフ", value: String(lives)) }
+        if let points = info.questionPoints { LabeledContent("？の点", value: "\(points.gained) / \(points.cap)") }
+    }
+
+    private func outcomeLabel(_ outcome: TouchOutcome) -> String {
+        switch outcome {
+        case .completed: return "完成"
+        case .sameMark: return "失敗"
+        case .touchedQuestion: return "？に触れた"
+        case let .gainedAsQuestion(added, _, _): return "？の得点 +\(added)点"
+        case .alreadyTouched: return "触れたことがある"
+        }
+    }
+
+    private func roleLabel(_ role: Role?) -> String {
         switch role {
-        case .bar: return "棒"
-        case .dot: return "丸"
-        case .question: return "？"
+        case .bar?: return "棒"
+        case .dot?: return "丸"
+        case .question?: return "？"
+        case nil: return "未確定"
         }
     }
 
@@ -101,12 +130,39 @@ struct DebugQuestView: View {
         }
     }
 
-    private static let timestamp: DateFormatter = {
+    fileprivate static let clock: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: Rules.timeZoneIdentifier)
-        formatter.dateFormat = "HH:mm:ss.SSS"
+        formatter.dateFormat = "HH:mm:ss"
         return formatter
     }()
+}
+
+@MainActor
+private struct LinkStatus: View {
+    @ObservedObject var service: ParticipantService
+
+    var body: some View {
+        Section("通信") {
+            LabeledContent("自端末", value: service.playerID.uuidString)
+            if let session = service.sessionID { LabeledContent("回のID", value: session) }
+            ForEach(service.peers.values.sorted { HostElection.isPreferred($0.id, over: $1.id) }, id: \.id) { peer in
+                Text(peer.nickname.isEmpty ? "名前未設定の端末" : peer.nickname)
+            }
+            if service.isAnnouncingStart { Text("開始の予告中") }
+            LabeledContent("残り人数", value: String(service.remainingPlayers))
+            LabeledContent("点", value: String(service.points))
+            if let distance = service.distance {
+                LabeledContent("距離", value: String(format: "%.2f m", distance))
+            }
+            ForEach(service.logs.reversed()) { entry in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(DebugQuestView.clock.string(from: entry.time)).font(.caption.monospacedDigit())
+                    Text(entry.text)
+                }
+            }
+        }
+    }
 }
 #endif

@@ -12,6 +12,7 @@ final class PeerLink: NSObject {
     private var discovered: [MCPeerID: TimeInterval] = [:]
     private(set) var connected: [PlayerID: MCPeerID] = [:]
     private var running = false
+    private var earlyHello: [MCPeerID: PeerMessage] = [:]
 
     var onConnection: ((PlayerID, Bool) -> Void)?
     var onMessage: ((PeerMessage, PlayerID) -> Void)?
@@ -44,6 +45,7 @@ final class PeerLink: NSObject {
         session.disconnect()
         connected.removeAll()
         discovered.removeAll()
+        earlyHello.removeAll()
     }
 
     func send(_ message: PeerMessage, to id: PlayerID) {
@@ -62,7 +64,7 @@ final class PeerLink: NSObject {
             guard identity.displayName < peer.displayName,
                   let id = UUID(uuidString: peer.displayName), connected[id] == nil else { continue }
             discovered[peer] = now + Rules.invitationTimeout
-            browser.invitePeer(peer, to: session, withContext: nil, timeout: Rules.invitationTimeout)
+            browser.invitePeer(peer, to: session, withContext: Data(String(Rules.rulesVersion).utf8), timeout: Rules.invitationTimeout)
         }
     }
 }
@@ -75,7 +77,11 @@ extension PeerLink: MCSessionDelegate {
             case .connected:
                 self.connected[id] = peerID
                 self.onConnection?(id, true)
+                if let hello = self.earlyHello.removeValue(forKey: peerID) {
+                    self.onMessage?(hello, id)
+                }
             case .notConnected:
+                self.earlyHello[peerID] = nil
                 if self.connected[id] == peerID {
                     self.connected[id] = nil
                     self.onConnection?(id, false)
@@ -93,15 +99,18 @@ extension PeerLink: MCSessionDelegate {
 
     nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let id = UUID(uuidString: peerID.displayName),
-                  self.connected[id] == peerID else { return }
+            guard let self, self.running, let id = UUID(uuidString: peerID.displayName) else { return }
             do {
                 let message = try JSONDecoder().decode(PeerMessage.self, from: data)
                 guard message.rulesVersion == Rules.rulesVersion else {
                     self.onWarning?("規則の版が違う端末からの通信を拒否しました")
                     return
                 }
-                self.onMessage?(message, id)
+                if self.connected[id] == peerID {
+                    self.onMessage?(message, id)
+                } else if case let .hello(hello) = message.body, hello.id == id {
+                    self.earlyHello[peerID] = message
+                }
             } catch {
                 self.onWarning?("受信データを読み取れません")
             }
@@ -148,6 +157,11 @@ extension PeerLink: MCNearbyServiceAdvertiserDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, let id = UUID(uuidString: peerID.displayName),
                   peerID.displayName < self.identity.displayName, self.connected[id] == nil else {
+                invitationHandler(false, nil)
+                return
+            }
+            guard context == Data(String(Rules.rulesVersion).utf8) else {
+                self.onWarning?("規則の版が違う端末からの招待を拒否しました")
                 invitationHandler(false, nil)
                 return
             }
