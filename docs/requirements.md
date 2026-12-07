@@ -123,6 +123,7 @@ iPhoneアプリ（Swift / SwiftUI）を作るための要件定義。Claude Code
   5. 締切から20秒たってもstartが届かない端末と、startの一覧に自分が載っていない端末は、その回を中止として扱う（参加賞を出す）。中止の回のIDは「開催枠の日付と時刻＋自分のID」
   6. startの送信後から開始までに切れた端末は、開始の時点で「抜けた」として扱う（親機が切れた場合は下の扱い）。開始の時点で抜けた人をすべてまとめて反映してから、§5.4の7の確かめを1回だけ行い、完成できる相手がいなければ、残った全員を開始の時点で終わらせる（抜けた人は「抜けた」のままで、終了の点は付かない）
   7. この手順でも、互いにつながっていない端末どうしは別々の回になる。同じ開催枠に回が2つできることは許す（サーバーがないための制約）
+- 手動開始で複数の端末がほぼ同時に開始を押したとき【補足案: 実装で決めた形】: 押した端末は、まず「開始の予告」（親機の候補として自分のID）をつながっている端末に送り、約1秒（Rules）待つ。その間に自分よりIDが小さい端末の予告かstartを受け取ったら、自分の開始をやめてそちらに加わる。待ち終わっても譲る相手がいなければ、自分が親機になってstartを送る。IDの比べ方は上の親機の決め方と同じ
 - 開始の合図と時間切れは親機が送る。各端末の時計がずれていても開始がそろう
 - 親機が回の途中で切れた場合: ほかの端末は60秒つなぎ直しを待つ。その間、判定は止まり、残り時間は進む。60秒たっても戻らなければ、プレイ中の人は時間切れと同じ扱いで終わり、各端末はそれまでに受け取った点に終了の点を足して「仮の結果」として保存する（§5.8）
 
@@ -165,6 +166,8 @@ iPhoneアプリ（Swift / SwiftUI）を作るための要件定義。Claude Code
 10. 【補足案】開始の時点で処理する「抜けた」（§5.1の6）は、まとめて1件として列のいちばん先に入れ、最初の判定より先に処理する（7の確かめは全員を反映したあとに1回だけ）。開始の時点でつながっている端末は、途中で切れていても抜けたにしない
 
 時間切れのときは、プレイ中の全員が終わる（終了の点を足す）。
+
+【補足案: 実装で決めた形】列に入れる件には、どれにも親機の時計での時刻を付けて処理する。時刻が制限時間以上の件が来たら、その件より先に時間切れを処理する（そのあとの件は判定しない）。制限時間より前の時刻の時間切れ（timeUp）は無視する。
 
 ### 5.5 終わり方と点
 
@@ -253,7 +256,7 @@ iPhoneアプリ（Swift / SwiftUI）を作るための要件定義。Claude Code
 enum QuestScreenState {
     case onboarding                     // S00
     case home(HomeInfo)                 // S01
-    case joinFailed(message: String)    // 【補足案】参加や開始に失敗したとき（例: 手動開始で1人しかいない）。閉じるとホーム
+    case joinFailed(message: String)    // 【補足案】参加や開始に失敗したとき（例: 手動開始で1人しかいない、デモ設定で参加者の名前が台本と合わない）。閉じるとホーム
     case waiting(secondsLeft: Int, participantCount: Int)   // S02
     case cancelled(award: Int)          // S03
     case started(floor: Int, isQuestion: Bool)              // S04（isQuestion が true の人にだけ「？」）
@@ -271,10 +274,11 @@ struct SearchInfo {
     remainingSeconds: Int
     proximity: Proximity                // .none / .near（1段階目）/ .veryNear（2段階目）
     lives: Int?                         // 棒・丸だけ。「？」の人は nil
-    questionPoints: (gained: Int, cap: Int)?   // 「？」の人だけ
+    questionPoints: QuestionPoints?     // 「？」の人だけ。QuestionPoints { gained: Int; cap: Int }（タプルは Codable にできないため型にした）
+    isConfirmingLeave: Bool             // 【補足案】S09 で「抜ける」を確定したあと、親機の答えを待つ「確認中」のとき true
 }
 
-enum OutcomeInfo {
+enum OutcomeInfo {                      // コードでは TouchOutcome の別名（typealias OutcomeInfo = TouchOutcome）
     case completed(base: Int, commonBonus: Int, reunionBonus: Int)  // 「！」完成。倍率は終わったときにかけるのでここには入れない
     case sameMark(livesLeft: Int)                       // 失敗
     case touchedQuestion(livesLeft: Int)                // 「？」に触れた側（+1点・ライフ−1）
@@ -284,6 +288,8 @@ enum OutcomeInfo {
 
 enum EndReason { case livesOut, timeUp, lastOne, noPair, left }  // noPair: 完成できる相手がいなくなった
 
+enum FinishReason { case completed, ended(EndReason), cancelled }  // 完成、EndReason の終わり方、中止
+
 struct ResultInfo {
     role: Role                          // .bar / .dot / .question
     reason: FinishReason                // 完成・ライフ0・時間切れ・最後の1人・完成できる相手がいなくなった・抜けた
@@ -291,6 +297,7 @@ struct ResultInfo {
     total: Int                          // 倍率をかけたあとの合計
     levelBefore: Int; levelAfter: Int   // levelAfter > levelBefore のときだけレベルアップを出す
     partners: [PartnerSummary]          // 触れ合った人（名前、サンプルプロフィール）
+    isProvisional: Bool                 // 【補足案】§5.8 の仮の結果のとき true（リザルトに「仮」と出す）
 }
 ```
 
@@ -338,7 +345,7 @@ Multipeer Connectivityの確実な送信（reliable）で、Codableの値をJSON
 | Player（自分） | プレイヤーID（初回起動で作るUUID）、ニックネーム、累計XP、サンプルプロフィール | 1件 |
 | DemoData【補足案】 | デモのオン・オフ、デモ中の累計XP（開始時に25）、デモ中の履歴・再会・ScoreEntry。通常のデータとは別に持ち、デモを始めるたびに初期化する。デモの点は通常のXP・履歴・ランキングに入れない | 1件 |
 | Session | 回のID、種類（リアルタイム／ホスト／手動開始）、開催枠（9:10など）、開始時刻、階、参加者、自分の役、倍率の有無 | 参加した回ごと |
-| Result | 回のID、終わり方（完成／ライフ0／時間切れ／最後の1人／完成できる相手がいなくなった／抜けた／中止）、内訳（基本、「？」、共通点、再会、時間帯、参加賞）、合計、終わる前と後のレベル、仮か確定か【補足案】 | 参加1回につき1件（中止も含む） |
+| Result | 回のID、終わり方（完成／ライフ0／時間切れ／最後の1人／完成できる相手がいなくなった／抜けた／中止）、内訳（基本、「？」、共通点、再会、時間帯、参加賞）、合計、終わる前と後のレベル、仮か確定か【補足案】 | 参加1回につき1件（中止も含む）。Swift の標準の型 `Result` と名前がぶつかるので、コードでは `SessionResult` と呼ぶ |
 | Contact【補足案: 記録する項目】 | 判定ID、回のID、相手のID、本人側の結果（完成／失敗／「？」に触れた／「？」として触れた／二度目）、自分に入った点、ライフの増減、時刻 | 判定1回につき1件（中止や誰とも触れなかった回は0件） |
 | PartnerHistory | 相手のID、ニックネーム、リアルタイムクエストでの完成回数、最後の日時 | 相手ごと |
 | ScoreEntry（ランキング用） | 得点ID（回のID＋プレイヤーID）、プレイヤーID、ニックネーム、点（倍率後の合計）、回の開始時刻 | 参加者1人の1回につき1件。自分以外の分も持つ |
@@ -594,3 +601,4 @@ Multipeer Connectivityの確実な送信（reliable）で、Codableの値をJSON
 | 2026-12-06 | Issue #9 の修正への2回目のCodexレビュー（高1・中2・低2）を受けて直した: 本人の終わり方は親機が確定したものだけで決め、「抜ける」を押したあとも親機の答えを待つ。終わりの知らせはS02・S04でも優先し、一度終わったら別の知らせで変えない。判定中に時間切れを端末の時計で決めない（§6.2）。§5.4の9を「切れている人も含めて毎回確かめる」に直し、開始の時点の「抜けた」を最初の判定より先に処理する（§5.4の10）。F4に、丸2の端末の表示と、親機が切れたまま時間切れになったときは端末ごとに仮の結果が違いうることを追加。追加した内容はすべて【補足案】 | 端末が親機より先に終わり方を決めて、端末ごとに結果が分かれる穴をなくすため（Codexの指摘） |
 | 2026-12-06 | Issue #9 の修正への3回目のCodexレビュー（Issue #9 の範囲で高2・中2）を受けて直した: 開始の時点で抜けた人はまとめて反映してから1回だけ確かめる（抜けた人に終了の点は付かない）（§5.1の6、§5.4の10）。同じ件で終わる人にも触れ合いの点を入れ、touchResolved → playerEndedの順に送る（§5.4の5）。終わり方ごとの画面（left はS10、ほかはS08 → S10）と、timeUpは本人へのplayerEndedで画面を進めること（§6.2）。仮の結果は親機と60秒つながらないときだけに統一（§6.2、F4）。親機の設計全体の課題は§12に分けた。追加した内容はすべて【補足案】 | 終わりの知らせと画面の移り方を1通りにし、開始時の処理順で点が変わる穴をなくすため（Codexの指摘） |
 | 2026-12-06 | Issue #9 の修正への4回目のCodexレビュー（中1）を受けて、仮の結果を出す条件を「親機と60秒つながらないとき」に§5.5と§5.8でもそろえた | 文書内で条件が食い違っていたため（Codexの指摘。直せばPRに出してよいとの判断） |
+| 2026-12-07 | 実装で形を変えた点を反映した: §6.2 の questionPoints をタプルから QuestionPoints 型に、SearchInfo に isConfirmingLeave（S09の「確認中」）、ResultInfo に isProvisional（§5.8 の仮の結果）、OutcomeInfo はコードでは TouchOutcome の別名、FinishReason（completed / ended(EndReason) / cancelled）を明記、joinFailed をデモ設定で名前が台本と合わないときにも使う。§8 の Result はコードでは SessionResult と呼ぶ。§5.4 に、親機の時計の時刻を付けて処理し、制限時間以上の件が来たら先に時間切れを処理し、制限時間より前の timeUp は無視することを追加（1回目のレビューで決めた形）。§5.1 に、手動開始の同時押しは予告を送って約1秒待ち、IDの小さい端末に合わせることを追加（2回目で決めた形） | 実装（1回目〜4回目前半）とCodexのレビューで決めた型と処理の順を、文書とそろえるため |
