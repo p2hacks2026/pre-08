@@ -164,6 +164,10 @@ final class StoreTests: XCTestCase {
 
         let ranking = RankingStore(directory: directory)
         try ranking.importEntries(played.scoreEntries)
+        // 本人以外のデモ得点も、通常のランキングには入らない。
+        let otherDemo = ScoreEntry(sessionID: session.id, playerID: partner.id, nickname: partner.nickname,
+                                   points: 16, startedAt: session.startedAt, isDemo: true)
+        try ranking.importEntries([otherDemo])
         XCTAssertTrue(try ranking.entries().isEmpty)
         XCTAssertTrue(try HistoryStore(directory: directory).entries().isEmpty)
         XCTAssertEqual(try PlayerStore(directory: directory).player()?.totalXP, 0)

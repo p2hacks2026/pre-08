@@ -11,12 +11,13 @@ public struct JSONStore<Value: Codable> {
 
     /// まだ保存していなければ nil。権限エラーや壊れた JSON は呼び出し元に返す。
     public func load() throws -> Value? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        // fileExists は親フォルダに権限がないときも false を返すので使わない。読み込みを試み、
+        // ファイルがない種類のエラー（Mac は Cocoa の fileReadNoSuchFile、Linux の Foundation は POSIX の ENOENT）
+        // だけを「まだない」にする。権限などほかのエラーはそのまま投げる。
         let data: Data
         do {
             data = try Data(contentsOf: file)
         } catch let error as NSError where Self.isMissingFile(error) {
-            // 確かめたあとで消えた場合。Mac は Cocoa の fileReadNoSuchFile、Linux の Foundation は POSIX の ENOENT を返す。
             return nil
         }
         return try JSONDecoder().decode(Value.self, from: data)
