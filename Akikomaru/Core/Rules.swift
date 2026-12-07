@@ -49,6 +49,8 @@ public struct Rules: Codable, Equatable, Sendable {
     static let invitationTimeout: TimeInterval = 10
     static let reconnectInterval: TimeInterval = 2
     static let maximumPlayers = 4
+    // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
+    static let startAnnouncementWait: TimeInterval = 1
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }

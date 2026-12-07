@@ -23,12 +23,16 @@ final class QuestRanging: NSObject {
     private var lockedPartner: PlayerID?
     private var needsApart: Set<PlayerID> = []
     private var disabled: Set<PlayerID> = []
+    // 親機の activePlayers に載っていない（終わった）相手。計測も触れ合いの候補も作り直さない。
+    private var excluded: Set<PlayerID> = []
     private var restartAttempts: [PlayerID: Int] = [:]
     private var windowStart: TimeInterval?
     private let rules: Rules
 
     var onToken: ((Data, PlayerID) -> Void)?
     var onReport: ((PlayerID) -> Void)?
+    // 報告した相手と一度離れたとき（または計測が切れたとき）に呼ぶ。未処理の報告の取り消しに使う。
+    var onApart: ((PlayerID) -> Void)?
     var onStatus: ((Proximity, Double?) -> Void)?
     var onWarning: ((String) -> Void)?
 
@@ -44,7 +48,14 @@ final class QuestRanging: NSObject {
     func disconnect(_ id: PlayerID) {
         let peer = peers.removeValue(forKey: id)
         peer?.session.invalidate()
-        if lockedPartner == id { releaseLock() }
+        if lockedPartner == id { releaseLock(apartFrom: id) }
+    }
+
+    /// 終わった相手を、近さの表示・触れ合いの候補・つなぎ直したときの計測から外す。
+    func exclude(_ id: PlayerID) {
+        excluded.insert(id)
+        needsApart.remove(id)
+        disconnect(id)
     }
 
     func stop() {
@@ -54,6 +65,7 @@ final class QuestRanging: NSObject {
         lockedPartner = nil
         needsApart.removeAll()
         disabled.removeAll()
+        excluded.removeAll()
         restartAttempts.removeAll()
         windowStart = nil
         onStatus?(.none, nil)
@@ -122,7 +134,7 @@ final class QuestRanging: NSObject {
     }
 
     private func peer(for id: PlayerID) -> Peer? {
-        guard !disabled.contains(id) else { return nil }
+        guard !disabled.contains(id), !excluded.contains(id) else { return nil }
         if let peer = peers[id] { return peer }
         guard NISession.deviceCapabilities.supportsPreciseDistanceMeasurement else {
             if disabled.insert(id).inserted { onWarning?("この端末は距離計測に対応していません") }
@@ -153,7 +165,8 @@ final class QuestRanging: NSObject {
         peers.first { $0.value.session === session }?.key
     }
 
-    private func releaseLock() {
+    private func releaseLock(apartFrom partner: PlayerID? = nil) {
+        if let partner { onApart?(partner) }
         lockedPartner = nil
         windowStart = nil
         for (id, peer) in peers {
@@ -174,7 +187,7 @@ final class QuestRanging: NSObject {
         if distance > rules.touchDistance {
             if lockedPartner == id {
                 guard distance > rules.touchDistance + Rules.touchReleaseMargin else { return }
-                releaseLock()
+                releaseLock(apartFrom: id)
             }
             needsApart.remove(id)
             return
@@ -210,7 +223,7 @@ extension QuestRanging: NISessionDelegate {
             switch reason {
             case .peerEnded:
                 peer.token = nil
-                if self.lockedPartner == id { self.releaseLock() }
+                if self.lockedPartner == id { self.releaseLock(apartFrom: id) }
             case .timeout:
                 self.run(peer)
             @unknown default:

@@ -17,6 +17,7 @@ final class ParticipantService: ObservableObject {
     @Published private(set) var distance: Double?
     @Published private(set) var lives: Int?
     @Published private(set) var points = 0
+    @Published private(set) var startingXP = 0
     @Published private(set) var secondsLeft = 0
     @Published private(set) var remainingPlayers = 0
     @Published private(set) var floor: Int?
@@ -26,6 +27,7 @@ final class ParticipantService: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isJudging = false
     @Published private(set) var isQuestion = false
+    @Published private(set) var isAnnouncingStart = false
 
     private let id: PlayerID
     private let link: PeerLink
@@ -34,6 +36,15 @@ final class ParticipantService: ObservableObject {
     private var timer: Timer?
     private var host: PlayerID?
     private var members: Set<PlayerID> = []
+    // 親機が配るプレイ中の一覧。ない相手は近さの表示と触れ合いの候補から外す。
+    private var activeMembers: Set<PlayerID> = []
+    // まだ判定されていない自分の報告（相手と離れたら取り消す）。
+    private var pendingReport: PeerMessage.Report?
+    // この回で親機から判定（touchResolved）や終わりを受けたか。乗り換えてよいかの判断に使う。
+    private var hasHostNotice = false
+    // 手動開始の予告の状態。
+    private var announcedAt: TimeInterval?
+    private var rivalCandidates: [PlayerID] = []
     private var peerSessions: [PlayerID: String] = [:]
     private var endsAt: TimeInterval = 0
     private var savedIdleTimer: Bool?
@@ -46,7 +57,7 @@ final class ParticipantService: ObservableObject {
     }
 
     var canStart: Bool {
-        sessionID == nil && !name.isEmpty &&
+        sessionID == nil && !isAnnouncingStart && !name.isEmpty &&
             (Rules.minimumPlayers...Rules.maximumPlayers).contains(eligiblePeers.count + 1)
     }
 
@@ -60,6 +71,7 @@ final class ParticipantService: ObservableObject {
         link.onWarning = { [weak self] warning in self?.log(warning) }
         ranging.onToken = { [weak self] token, peer in self?.sendToMember(.niToken(token), to: peer) }
         ranging.onReport = { [weak self] peer in self?.reportTouch(to: peer) }
+        ranging.onApart = { [weak self] peer in self?.cancelReport(to: peer) }
         ranging.onStatus = { [weak self] stage, distance in
             guard let self else { return }
             if self.proximity != stage { self.proximity = stage }
@@ -94,6 +106,40 @@ final class ParticipantService: ObservableObject {
 
     func startManually() {
         guard canStart else { return }
+        // 同時押しの調停: まず開始の予告を送り、Rules.startAnnouncementWait だけ待つ（§5.1 と同じくIDの小さい端末を親機にする）。
+        isAnnouncingStart = true
+        announcedAt = ProcessInfo.processInfo.systemUptime
+        rivalCandidates = []
+        for peer in eligiblePeers {
+            send(PeerMessage(sessionID: PeerMessage.lobbyID, body: .startAnnounce(candidate: id)), to: peer.id)
+        }
+        log("開始の予告を送信")
+    }
+
+    private func finishAnnouncement(at uptime: TimeInterval) {
+        guard isAnnouncingStart, let announcedAt, uptime - announcedAt >= Rules.startAnnouncementWait else { return }
+        let rivals = rivalCandidates
+        cancelAnnouncement()
+        guard sessionID == nil else { return }
+        if HostElection.shouldYield(id, to: rivals) {
+            log("IDが小さい端末の開始に加わります")
+            return
+        }
+        beginAsHost()
+    }
+
+    private func cancelAnnouncement() {
+        isAnnouncingStart = false
+        announcedAt = nil
+        rivalCandidates = []
+    }
+
+    private func beginAsHost() {
+        guard sessionID == nil, !name.isEmpty,
+              (Rules.minimumPlayers...Rules.maximumPlayers).contains(eligiblePeers.count + 1) else {
+            log("開始できる参加者がそろっていません")
+            return
+        }
         let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: [:], priorCompletions: [:])]
             + eligiblePeers.sorted { $0.id.uuidString < $1.id.uuidString }
         let participants = names.map {
@@ -123,6 +169,7 @@ final class ParticipantService: ObservableObject {
     private func tick() {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
+        finishAnnouncement(at: uptime)
         coordinator?.tick(at: Date(), uptime: uptime)
         if isPlaying {
             let remaining = Int(ceil(max(0, endsAt - uptime)))
@@ -149,7 +196,7 @@ final class ParticipantService: ObservableObject {
     }
 
     private func sendToMember(_ body: PeerMessage.Body, to peer: PlayerID) {
-        guard let sessionID, members.contains(peer), peers[peer] != nil, isPlaying else { return }
+        guard let sessionID, activeMembers.contains(peer), peers[peer] != nil, isPlaying else { return }
         send(PeerMessage(sessionID: sessionID, body: body), to: peer)
     }
 
@@ -162,12 +209,22 @@ final class ParticipantService: ObservableObject {
     }
 
     private func reportTouch(to peer: PlayerID) {
-        guard let host, let sessionID, isPlaying, members.contains(peer),
+        guard let host, let sessionID, isPlaying, activeMembers.contains(peer),
               host == id || peers[host] != nil else { return }
         log("触れ合いを親機へ報告")
         isJudging = true
         let report = PeerMessage.Report(id: UUID(), player: id, partner: peer)
+        pendingReport = report
         send(PeerMessage(sessionID: sessionID, body: .touchReport(report)), to: host)
+    }
+
+    private func cancelReport(to peer: PlayerID) {
+        // 相手と一度離れたら、その相手への未処理の報告を取り消す。再び近づいたら新しい報告になる。
+        guard let report = pendingReport, report.partner == peer, let host, let sessionID else { return }
+        pendingReport = nil
+        isJudging = false
+        log("相手と離れたため報告を取り消し")
+        send(PeerMessage(sessionID: sessionID, body: .touchReportCancel(reportID: report.id)), to: host)
     }
 
     private func receive(_ message: PeerMessage, from sender: PlayerID) {
@@ -179,22 +236,33 @@ final class ParticipantService: ObservableObject {
             peers[sender] = hello
             if isNew {
                 log("\(hello.nickname.isEmpty ? "名前未設定の端末" : hello.nickname) が接続")
-                if members.contains(sender), isPlaying { ranging.connect(sender) }
+                if activeMembers.contains(sender), isPlaying { ranging.connect(sender) }
             }
             return
         }
         guard sender == id || peers[sender] != nil else { return }
+        if case let .startAnnounce(candidate) = message.body {
+            guard candidate == sender, message.sessionID == PeerMessage.lobbyID else { return }
+            if isAnnouncingStart {
+                rivalCandidates.append(sender)
+                if HostElection.isPreferred(sender, over: id) {
+                    cancelAnnouncement()
+                    log("IDが小さい端末が開始を予告したため、そちらに加わります")
+                }
+            }
+            return
+        }
         if case let .start(start) = message.body {
             receiveStart(start, session: message.sessionID, from: sender)
             return
         }
         guard message.sessionID == sessionID, members.contains(sender) else { return }
         switch message.body {
-        case .touchReport, .leave:
+        case .touchReport, .touchReportCancel, .leave:
             coordinator?.receive(message, from: sender, at: Date(),
                                  uptime: ProcessInfo.processInfo.systemUptime)
         case let .niToken(token):
-            if isPlaying, sender != id { ranging.receiveToken(token, from: sender) }
+            if isPlaying, sender != id, activeMembers.contains(sender) { ranging.receiveToken(token, from: sender) }
         default:
             if sender == host { receiveHostNotice(message.body) }
         }
@@ -206,14 +274,29 @@ final class ParticipantService: ObservableObject {
               (Rules.minimumPlayers...Rules.maximumPlayers).contains(ids.count),
               ids.contains(id), ids.contains(sender), start.secondsUntilStart == 0,
               start.duration == Rules.realtime.duration, Rules.floors.contains(start.floor) else { return }
-        // 仕様外: 手動開始は先に受け入れた回を優先する。同時押しを調停する手順は設けない。
-        guard sessionID == nil else {
-            if sessionID != session { log("プレイ中のため別の回の開始を受け付けません") }
-            return
+        if isAnnouncingStart {
+            // 予告の待ち時間に start が届いた。自分よりIDが小さい親機ならそちらに加わる。
+            rivalCandidates.append(sender)
+            guard HostElection.isPreferred(sender, over: id) else { return }
+            cancelAnnouncement()
+        }
+        if let current = sessionID {
+            guard current != session else { return }
+            // 仕様外: まだ誰も判定を受けていない回なら、IDが小さい親機の start に乗り換える（§5.1 の3と同じ考え方）。
+            // 自分が親機だった回はやめる。取り消しは送らず、ほかの参加者も小さい親機の start で乗り換える。
+            guard let host, HostElection.isPreferred(sender, over: host), !hasHostNotice else {
+                log("プレイ中のため別の回の開始を受け付けません")
+                return
+            }
+            log("IDが小さい親機の回に乗り換えます")
+            coordinator = nil
+            resetRound()
         }
         sessionID = session
         host = sender
         members = ids
+        activeMembers = ids
+        startingXP = start.startingXP
         lives = start.lives
         isQuestion = start.isQuestion
         floor = start.floor
@@ -233,12 +316,16 @@ final class ParticipantService: ObservableObject {
     private func receiveHostNotice(_ body: PeerMessage.Body) {
         switch body {
         case let .touchResolved(value):
+            hasHostNotice = true
             isJudging = false
+            pendingReport = nil
             lives = value.lives
             points = value.points
             log("touchResolved #\(value.judgmentID) \(describe(value.outcome))（+\(value.pointsAdded)点）")
             if value.isFinished { stopPlaying() }
         case let .touchRejected(id, reason):
+            // 片側だけの棄却は報告ID、GameEngine の棄却は判定IDが入る。どちらでも自分の報告は終わる。
+            pendingReport = nil
             isJudging = false
             let detail: String
             switch reason {
@@ -248,6 +335,7 @@ final class ParticipantService: ObservableObject {
             }
             log("touchRejected #\(id) \(detail)")
         case let .playerEnded(reason, added, total):
+            hasHostNotice = true
             points = total
             stopPlaying()
             log("playerEnded \(reason.rawValue)（+\(added)点）")
@@ -259,6 +347,13 @@ final class ParticipantService: ObservableObject {
             points = value.total
             stopPlaying()
             log("playerResult \(value.total)点")
+        case let .activePlayers(ids):
+            let active = Set(ids)
+            for peer in activeMembers.subtracting(active) where peer != id {
+                ranging.exclude(peer)
+                if pendingReport?.partner == peer { pendingReport = nil }
+            }
+            activeMembers = active.intersection(members)
         case let .remainingPlayers(count):
             remainingPlayers = count
             log("残り \(count)人")
@@ -287,6 +382,9 @@ final class ParticipantService: ObservableObject {
         isQuestion = false
         host = nil
         members.removeAll()
+        activeMembers.removeAll()
+        pendingReport = nil
+        hasHostNotice = false
     }
 
     private func log(_ text: String) { logs.append(LogEntry(text: text)) }

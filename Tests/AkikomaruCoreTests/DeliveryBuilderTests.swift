@@ -17,6 +17,8 @@ final class DeliveryBuilderTests: XCTestCase {
         }
         let previousRemaining = engine.remainingPlayers
         let update = engine.process(.touch(player, question, matchedAt: start))
+        let active = engine.players.filter { $0.value.finishReason == nil }.map(\.key)
+            .sorted { $0.uuidString < $1.uuidString }
         let deliveries = DeliveryBuilder.build(sessionID: "test", update: update, engine: engine,
                                                previousRemaining: previousRemaining)
         func messages(to id: PlayerID) -> [PeerMessage.Body] {
@@ -24,7 +26,7 @@ final class DeliveryBuilderTests: XCTestCase {
         }
 
         let own = messages(to: player)
-        XCTAssertEqual(own.count, 4)
+        XCTAssertEqual(own.count, 5)
         XCTAssertEqual(Array(own.prefix(2)), [
             .touchResolved(.init(judgmentID: 3, outcome: .touchedQuestion(livesLeft: 0),
                                  pointsAdded: 1, points: 1, lives: 0, isFinished: true)),
@@ -33,9 +35,12 @@ final class DeliveryBuilderTests: XCTestCase {
         XCTAssertEqual(messages(to: question), [
             .touchResolved(.init(judgmentID: 3, outcome: .gainedAsQuestion(added: 5, total: 5, cap: 50),
                                  pointsAdded: 5, points: 5, lives: nil, isFinished: false)),
-            .remainingPlayers(6)
+            .remainingPlayers(6), .activePlayers(active)
         ])
-        XCTAssertEqual(messages(to: bystander), [.remainingPlayers(6)])
+        XCTAssertEqual(messages(to: bystander), [.remainingPlayers(6), .activePlayers(active)])
+        // プレイ中の一覧には終わった本人が入らない。
+        XCTAssertFalse(active.contains(player))
+        XCTAssertEqual(active.count, 6)
 
         guard case let .playerResult(result)? = own.dropFirst(2).first else {
             return XCTFail("Missing personal result")
@@ -55,7 +60,7 @@ final class DeliveryBuilderTests: XCTestCase {
     }
 
     func testCompletedPairReceivesMatchingOutcomeAndOwnResults() throws {
-        let participants = [Participant(nickname: "A"), Participant(nickname: "B")]
+        let participants = [Participant(nickname: "A", startingXP: 25), Participant(nickname: "B", startingXP: 25)]
         let start = Date()
         var rng = SystemRandomNumberGenerator()
         var engine = try GameEngine(participants: participants, kind: .manual, startedAt: start, rng: &rng)
@@ -64,7 +69,7 @@ final class DeliveryBuilderTests: XCTestCase {
                                                previousRemaining: participants.count)
         for participant in participants {
             let messages = deliveries.filter { $0.recipient == participant.id }.map(\.message.body)
-            guard messages.count == 3, case let .playerResult(result) = messages[1] else {
+            guard messages.count == 4, case let .playerResult(result) = messages[1] else {
                 return XCTFail("Missing personal result")
             }
             XCTAssertEqual(messages[0], .touchResolved(.init(
@@ -73,7 +78,32 @@ final class DeliveryBuilderTests: XCTestCase {
             )))
             XCTAssertEqual(result.role, engine.players[participant.id]?.role)
             XCTAssertEqual(result.total, 10)
+            XCTAssertEqual([result.xpBefore, result.xpAfter, result.levelBefore, result.levelAfter], [25, 35, 1, 2])
             XCTAssertEqual(messages[2], .remainingPlayers(0))
+            XCTAssertEqual(messages[3], .activePlayers([]))
         }
+    }
+
+    func testHostElectionPrefersTheSmallestID() throws {
+        let small = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let large = try XCTUnwrap(UUID(uuidString: "FFFFFFFF-0000-0000-0000-000000000001"))
+        XCTAssertTrue(HostElection.isPreferred(small, over: large))
+        XCTAssertFalse(HostElection.isPreferred(large, over: small))
+        XCTAssertEqual(HostElection.host(among: [large, small]), small)
+        // 同時に押した2台: 大きいIDの端末は小さいIDの予告を受けて開始をやめ、小さいIDの端末は続ける。
+        XCTAssertTrue(HostElection.shouldYield(large, to: [small]))
+        XCTAssertFalse(HostElection.shouldYield(small, to: [large]))
+        XCTAssertFalse(HostElection.shouldYield(small, to: []))
+    }
+
+    func testStartAndLineupCarryOnlyIDAndNickname() throws {
+        let member = PeerMessage.Member(id: UUID(), nickname: "A")
+        let start = PeerMessage(sessionID: "s", body: .start(.init(
+            participants: [member], startingXP: 25, secondsUntilStart: 0, duration: 600, floor: 1,
+            hasTimeBonus: false, isQuestion: false, lives: 3
+        )))
+        let json = String(decoding: try JSONEncoder().encode(start), as: UTF8.self)
+        XCTAssertFalse(json.contains("profile"))
+        XCTAssertEqual(json.components(separatedBy: "startingXP").count - 1, 1)
     }
 }

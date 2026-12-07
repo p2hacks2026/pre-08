@@ -17,12 +17,17 @@ struct DebugQuestView: View {
                         Text(peer.nickname.isEmpty ? "名前未設定の端末" : peer.nickname)
                     }
                     if service.peers.isEmpty { Text("接続を待っています").foregroundStyle(.secondary) }
+                    if service.isAnnouncingStart { Text("開始の予告中…").foregroundStyle(.secondary) }
                     Toggle("台本の配役で開始", isOn: $service.demo)
                         .disabled(service.sessionID != nil)
                     Button("手動開始") { service.startManually() }
                         .disabled(!service.canStart)
                 }
                 Section("プレイ状況") {
+                    // 「？」の人にだけ開始時から「？」と出す。棒と丸の人には役を出さない（§5.3）。
+                    if service.isQuestion, service.sessionID != nil {
+                        Text("あなたは「？」です").font(.title2.bold())
+                    }
                     LabeledContent("階", value: service.floor.map { "\($0)階" } ?? "—")
                     LabeledContent("近さ", value: proximityLabel)
                     LabeledContent("距離", value: service.distance.map { String(format: "%.2f m", $0) } ?? "—")
@@ -40,6 +45,8 @@ struct DebugQuestView: View {
                         LabeledContent("役", value: roleLabel(result.role))
                         LabeledContent("結果", value: finishLabel(result.reason))
                         LabeledContent("合計", value: "\(result.total)点")
+                        LabeledContent("XP", value: "\(result.xpBefore) → \(result.xpAfter)")
+                        LabeledContent("レベル", value: "Lv\(result.levelBefore) → Lv\(result.levelAfter)")
                     }
                 }
                 Section("通信記録（JST）") {

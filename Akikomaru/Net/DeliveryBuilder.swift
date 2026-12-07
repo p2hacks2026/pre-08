@@ -46,8 +46,12 @@ enum DeliveryBuilder {
         }
         deliveries.append(contentsOf: results)
         if update.remainingPlayers != previousRemaining {
-            for id in engine.players.keys {
+            // 役なしのプレイ中の一覧。各端末は一覧にない相手を近さの表示と触れ合いの候補から外す。
+            let active = engine.players.filter { $0.value.finishReason == nil }.map(\.key)
+                .sorted { $0.uuidString < $1.uuidString }
+            for id in engine.players.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
                 deliveries.append(delivery(id, .remainingPlayers(update.remainingPlayers)))
+                deliveries.append(delivery(id, .activePlayers(active)))
             }
         }
         return deliveries
@@ -55,7 +59,10 @@ enum DeliveryBuilder {
 
     private static func result(for player: PlayerState) -> PeerMessage.Result? {
         guard let reason = player.finishReason else { return nil }
+        let xpAfter = Scoring.xp(after: player.points, startingXP: player.startingXP)
         return .init(role: player.role, reason: reason, breakdown: player.points,
-                     total: player.points.total, partners: player.partners)
+                     total: player.points.total, partners: player.partners,
+                     xpBefore: player.startingXP, xpAfter: xpAfter,
+                     levelBefore: Scoring.level(for: player.startingXP), levelAfter: Scoring.level(for: xpAfter))
     }
 }

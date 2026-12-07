@@ -30,10 +30,13 @@ final class CoordinatorService {
     func start() {
         // 自分宛ても参加者の受信経路を通す。
         let ordered = participants.filter { $0.id != host } + participants.filter { $0.id == host }
+        let members = participants.map { PeerMessage.Member(id: $0.id, nickname: $0.nickname) }
         for participant in ordered {
             guard let player = engine.players[participant.id] else { continue }
+            // 宛先ごとに組み立てる。開始XPと「？」かどうかは本人の分だけ。
             deliver(.start(.init(
-                participants: participants, secondsUntilStart: 0, duration: engine.rules.duration,
+                participants: members, startingXP: player.startingXP,
+                secondsUntilStart: 0, duration: engine.rules.duration,
                 floor: engine.floor, hasTimeBonus: false, isQuestion: player.role == .question,
                 lives: player.role == .question ? nil : engine.rules.startingLives
             )), to: participant.id)
@@ -62,13 +65,18 @@ final class CoordinatorService {
                 reject(report, reason: .oneSided)
                 return
             }
-            if let reciprocal = pending[report.partner], reciprocal.report.partner == sender {
+            // 両側の報告を待つ時間を過ぎた片側の報告は tick で捨てる（touchRejected を返す）。ここでも念のため確かめる。
+            if let reciprocal = pending[report.partner], reciprocal.report.partner == sender,
+               uptime - reciprocal.receivedAt <= engine.rules.reportsTimeout {
                 pending[report.partner] = nil
                 process(.touch(reciprocal.report.player, sender, matchedAt: now))
                 rejectInactivePending()
             } else {
                 pending[sender] = Pending(report: report, receivedAt: uptime)
             }
+        case let .touchReportCancel(reportID):
+            // 相手と離れた端末からの取り消し。まだ組になっていない報告だけを捨てる。
+            if pending[sender]?.report.id == reportID { pending[sender] = nil }
         case .leave:
             tick(at: now, uptime: uptime)
             process(.leave(sender, at: now))
