@@ -33,12 +33,22 @@ final class ParticipantService: ObservableObject {
     private let ranging = QuestRanging()
     private var hostedRounds: [String: CoordinatorService] = [:]
     private var formerHosts: [String: PlayerID] = [:]
-    private(set) var sessionResults: [String: [PeerMessage.SessionResult]] = [:]
+    @Published private(set) var sessionResults: [String: [PeerMessage.SessionResult]] = [:]
     var onNotice: ((PeerMessage.Body, String) -> Void)?
     var onTick: (() -> Void)?
     var canReport: () -> Bool = { true }
     var canAcceptManual: () -> Bool = { true }
-    var profile: [String: String] = [:]
+    var priorCompletions: [PlayerID: Int] = [:]
+    var reunionEnabled = true
+    var prepareDemo: ((String) -> Bool)?
+    private(set) var sessions: [String: Session] = [:]
+    var persistResult: ((PeerMessage.Result, String) -> Bool)?
+    var persistSessionResults: (([PeerMessage.SessionResult], String) -> Bool)?
+    var ledgerEntries: (() throws -> [ScoreEntry])?
+    var importLedger: (([ScoreEntry]) throws -> Void)?
+    @Published private(set) var lastLedgerSync: Date?
+    @Published private(set) var syncedPeers: Set<PlayerID> = []
+    private var pendingLedger: [PlayerID: UUID] = [:]
     // 自分の開始XP。lineupAck で親機にだけ送る（hello には入れない）。
     var xp = 0
     private(set) var joined: Schedule.Occurrence?
@@ -225,6 +235,11 @@ final class ParticipantService: ObservableObject {
         let session = QuestFlow.roundID(slot: slot, host: id)
         // start が届かず中止にしたときは、lineupAck を返した親機に取り消しを送る（親機が開始時に外せるように）。
         if let ack = choice.acknowledged { perform([.withdraw(ack)]) }
+        let occurrence = joined
+        sessions[session] = Session(id: session, kind: .realtime, slot: occurrence?.slot,
+                                    startedAt: occurrence?.startAt ?? Date(), participants: [
+                                        Participant(id: id, nickname: name, profile: SampleData.profile(for: name))
+                                    ])
         resetEntry()
         let points = PointBreakdown(participation: Rules.realtime.participationAward)
         let after = Scoring.xp(after: points, startingXP: xp)
@@ -327,6 +342,8 @@ final class ParticipantService: ObservableObject {
         timer = nil
         link.stop()
         peers.removeAll()
+        syncedPeers.removeAll()
+        pendingLedger.removeAll()
         peerSessions.removeAll()
         hostedRounds.removeAll()
         formerHosts.removeAll()
@@ -376,22 +393,27 @@ final class ParticipantService: ObservableObject {
             failHosting("開始できる参加者がそろっていません", occurrence: occurrence)
             return
         }
-        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: profile, priorCompletions: [:])]
+        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: SampleData.profile(for: name), priorCompletions: priorCompletions)]
             + candidates.sorted { HostElection.isPreferred($0.id, over: $1.id) }
         let participants = names.map {
             // F9 のサンプル1項目はデモ台本の完成に使う。
             Participant(id: $0.id, nickname: $0.nickname,
-                        profile: demo && occurrence == nil ? ["趣味": "音楽"] : $0.profile,
+                        profile: SampleData.profile(for: $0.nickname),
                         startingXP: $0.id == id ? xp : startingXP[$0.id] ?? 0)
         }
         do {
             let seconds = Int(ceil(max(0, occurrence?.startAt.timeIntervalSince(now) ?? 0)))
             let service = try CoordinatorService(host: id, participants: participants, demo: demo && occurrence == nil,
                                                  sessionID: session, slot: occurrence?.slot,
-                                                 startedAt: now.addingTimeInterval(TimeInterval(seconds)),
-                                                 realtime: occurrence != nil) {
+                                                 startedAt: occurrence?.startAt ?? now,
+                                                 realtime: occurrence != nil, priorCompletions: reunionPairs(in: names),
+                                                 reunionEnabled: reunionEnabled) {
                 [weak self] message, recipient in
                 self?.send(message, to: recipient)
+            }
+            if demo, occurrence == nil, prepareDemo?(session) == false {
+                failManual("デモの保存を初期化できませんでした")
+                return
             }
             hostedRounds[session] = service
             for peer in candidates where link.connected[peer.id] == nil {
@@ -455,6 +477,8 @@ final class ParticipantService: ObservableObject {
                 service.connection(peer, connected: true, uptime: uptime, resend: false)
             }
         } else {
+            syncedPeers.remove(peer)
+            pendingLedger[peer] = nil
             if let hello = peers.removeValue(forKey: peer) {
                 log("\(hello.nickname) が切断")
             }
@@ -468,8 +492,52 @@ final class ParticipantService: ObservableObject {
         }
     }
 
+    private func reunionPairs(in players: [PeerMessage.Hello]) -> Set<PlayerPair> {
+        var pairs: Set<PlayerPair> = []
+        for player in players {
+            for partner in players where HostElection.isPreferred(player.id, over: partner.id) {
+                let count = min(player.priorCompletions[partner.id] ?? 0,
+                                partner.priorCompletions[player.id] ?? 0)
+                if count > 0 { pairs.insert(PlayerPair(player.id, partner.id)) }
+            }
+        }
+        return pairs
+    }
+
+    func refreshRanking() {
+        syncedPeers.removeAll()
+        for peer in peers.keys { requestLedger(from: peer) }
+    }
+
+    private func requestLedger(from peer: PlayerID) {
+        let request = UUID()
+        pendingLedger[peer] = request
+        sendLedger(to: peer, exchange: .request(request))
+    }
+
+    private func sendLedger(to peer: PlayerID, exchange: PeerMessage.LedgerExchange) {
+        guard let scores = try? ledgerEntries?() else { return }
+        send(.init(sessionID: PeerMessage.lobbyID, body: .ledgerSync(scores), ledgerExchange: exchange), to: peer)
+    }
+
+    private func receiveLedger(_ entries: [ScoreEntry]) -> Bool {
+        guard let importLedger else { return false }
+        do {
+            try importLedger(entries)
+            return true
+        } catch {
+            log("ランキングを保存できませんでした")
+            return false
+        }
+    }
+
+    private func markSynced(_ peer: PlayerID) {
+        syncedPeers.insert(peer)
+        lastLedgerSync = Date()
+    }
+
     private func sendHello(to peer: PlayerID) {
-        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) }, profile: profile, priorCompletions: [:])
+        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) }, profile: SampleData.profile(for: name), priorCompletions: priorCompletions)
         send(PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello)), to: peer)
     }
 
@@ -535,6 +603,7 @@ final class ParticipantService: ObservableObject {
                 if activeMembers.contains(sender), isPlaying, !awaitingState, !backgrounded {
                     ranging.connect(sender)
                 }
+                requestLedger(from: sender)
             }
             return
         }
@@ -577,6 +646,20 @@ final class ParticipantService: ObservableObject {
             if let joined { cancelRound(QuestFlow.slotID(joined.startAt)) }
             else { failManual("開始の一覧に入れませんでした") }
             return
+        case let .ledgerSync(entries):
+            guard message.sessionID == PeerMessage.lobbyID, sender != id, receiveLedger(entries) else { return }
+            switch message.ledgerExchange {
+            case let .request(request):
+                sendLedger(to: sender, exchange: .reply(request))
+            case let .reply(request):
+                if request == pendingLedger[sender] {
+                    pendingLedger[sender] = nil
+                    markSynced(sender)
+                }
+            case nil:
+                break
+            }
+            return
         case let .start(start):
             receiveStart(start, session: message.sessionID, from: sender)
             return
@@ -586,14 +669,16 @@ final class ParticipantService: ObservableObject {
         case .resultReceipt:
             hostedRounds[message.sessionID]?.receive(message, from: sender, at: Date(), uptime: uptime)
             return
-        case .playerResult where message.sessionID != sessionID:
-            if formerHosts[message.sessionID] == sender {
+        case let .playerResult(value) where message.sessionID != sessionID:
+            if formerHosts[message.sessionID] == sender,
+               persistResult?(value, message.sessionID) != false {
                 onNotice?(message.body, message.sessionID)
                 send(.init(sessionID: message.sessionID, body: .resultReceipt(sessionResults: false)), to: sender)
             }
             return
         case let .sessionResults(results):
-            if formerHosts[message.sessionID] == sender {
+            if formerHosts[message.sessionID] == sender,
+               persistSessionResults?(results, message.sessionID) != false {
                 sessionResults[message.sessionID] = results
                 send(.init(sessionID: message.sessionID, body: .resultReceipt(sessionResults: true)), to: sender)
             }
@@ -645,6 +730,18 @@ final class ParticipantService: ObservableObject {
             perform(decision.actions)
             guard decision.accepted else { return }
         }
+        if sender != id, start.isDemo, prepareDemo?(session) == false {
+            send(.init(sessionID: session, body: .lineupWithdraw), to: sender)
+            failManual("デモの保存を初期化できませんでした")
+            return
+        }
+        let participants = start.participants.map {
+            Participant(id: $0.id, nickname: $0.nickname, profile: SampleData.profile(for: $0.nickname))
+        }
+        let estimatedStart = Date().addingTimeInterval(TimeInterval(start.secondsUntilStart) - start.elapsed)
+        sessions[session] = Session(id: session, kind: joined == nil ? .manual : .realtime,
+                                    slot: joined?.slot, startedAt: start.startedAt ?? estimatedStart,
+                                    floor: start.floor, participants: participants, isDemo: start.isDemo)
         cancelAnnouncement()
         sessionID = session
         host = sender
@@ -727,6 +824,7 @@ final class ParticipantService: ObservableObject {
             endsAt = 0
             log("timeUp 時間切れ")
         case let .playerResult(value):
+            guard persistResult?(value, session) != false else { return }
             result = value
             points = value.total
             log("playerResult \(value.total)点")

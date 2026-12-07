@@ -30,6 +30,7 @@ final class CoordinatorService {
     init(host: PlayerID, participants: [Participant], demo: Bool,
          sessionID: String = UUID().uuidString, slot: Rules.Slot? = nil,
          startedAt: Date = Date(), realtime: Bool = false,
+         priorCompletions: Set<PlayerPair> = [], reunionEnabled: Bool = true,
          send: @escaping (PeerMessage, PlayerID) -> Void) throws {
         self.sessionID = sessionID
         self.host = host
@@ -37,7 +38,8 @@ final class CoordinatorService {
         self.send = send
         var rng = SystemRandomNumberGenerator()
         engine = try GameEngine(participants: participants, kind: realtime ? .realtime : .manual, startedAt: startedAt, slot: slot,
-                                isDemo: demo, reunionEnabled: false, rng: &rng)
+                                isDemo: demo, priorCompletions: priorCompletions, reunionEnabled: reunionEnabled,
+                                sessionID: sessionID, rng: &rng)
     }
 
     func start(secondsUntilStart: Int = 0, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -59,7 +61,7 @@ final class CoordinatorService {
             secondsUntilStart: Int(ceil(max(0, startUptime - uptime))), duration: engine.rules.duration,
             floor: engine.floor, hasTimeBonus: !engine.isDemo && engine.slot?.hasTimeBonus == true, isQuestion: player.role == .question,
             lives: player.role == .question ? nil : engine.rules.startingLives, isDemo: engine.isDemo,
-            elapsed: max(0, uptime - startUptime)
+            elapsed: max(0, uptime - startUptime), startedAt: engine.startedAt
         )
     }
 
@@ -112,7 +114,7 @@ final class CoordinatorService {
         // start を受け損ねた端末のために、まだプレイ中なら start を経過時間つきで送り直す（受け取り済みの端末は無視する）。
         let uptime = ProcessInfo.processInfo.systemUptime
         if isActive(player), let start = startMessage(for: player, uptime: uptime) { deliver(.start(start), to: player) }
-        let result = DeliveryBuilder.result(for: state)
+        let result = DeliveryBuilder.result(for: state, contacts: engine.contacts[player])
         deliver(.stateReply(points: state.finishReason == nil ? state.points.beforeMultiplier : state.points.total,
                             lives: state.lives, result: result), to: player)
         if let result, !receivedResults.contains(player) { deliver(.playerResult(result), to: player) }
@@ -127,7 +129,7 @@ final class CoordinatorService {
             guard let state = engine.players[participant.id] else { return nil }
             let entry = ScoreEntry(sessionID: sessionID, playerID: participant.id,
                                    nickname: participant.nickname, points: state.points.total,
-                                   startedAt: engine.startedAt)
+                                   startedAt: engine.startedAt, isDemo: engine.isDemo)
             return .init(score: entry, role: state.role)
         }
         deliver(.sessionResults(results), to: player)

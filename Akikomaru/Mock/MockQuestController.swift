@@ -1,4 +1,4 @@
-﻿import Combine
+import Combine
 import Foundation
 
 @MainActor
@@ -185,7 +185,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
             names = (1...count).map { "参加者 \($0)" }
         }
         let lineup = names.map {
-            Participant(nickname: $0, profile: ["趣味": "音楽"], startingXP: xp)
+            Participant(nickname: $0, profile: SampleData.profile(for: $0), startingXP: xp)
         }
         var rng = SystemRandomNumberGenerator()
         let game: GameEngine

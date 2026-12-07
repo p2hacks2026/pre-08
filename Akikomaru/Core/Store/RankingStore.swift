@@ -9,10 +9,22 @@ public struct RankingStore {
 
     /// 通常モードの台帳を返す。後半の ledgerSync の送信元にも使う。
     public func entries() throws -> [ScoreEntry] {
-        let data = try file.read(defaultValue: StoredData())
+        try Self.entries(in: file.read(defaultValue: StoredData()), exchanging: false)
+    }
+
+    func exchangeEntries() throws -> [ScoreEntry] {
+        try Self.entries(in: file.read(defaultValue: StoredData()), exchanging: true)
+    }
+
+    private static func entries(in data: StoredData, exchanging: Bool) -> [ScoreEntry] {
         var scores: [String: ScoreEntry] = [:]
         if let player = data.player {
             for entry in data.history {
+                // 仕様外: 全員終了前に、通常回の本人の確定点を台帳で公開しない。
+                if exchanging && !entry.result.isProvisional && entry.result.finishReason != .cancelled
+                    && data.sharedSessionIDs?.contains(entry.session.id) != true {
+                    continue
+                }
                 Self.merge(Self.score(for: entry, player: player), into: &scores)
             }
         }
@@ -33,11 +45,25 @@ public struct RankingStore {
     /// 確定の得点は HistoryStore.record で確定のリザルトを保存するときに一緒に置き換わる。
     /// 他人の記録は確定を優先して取り込む。
     public func importEntries(_ entries: [ScoreEntry]) throws {
+        try importEntries(entries, sessionEnded: false)
+    }
+
+    func importSessionEntries(_ entries: [ScoreEntry]) throws {
+        try importEntries(entries, sessionEnded: true)
+    }
+
+    private func importEntries(_ entries: [ScoreEntry], sessionEnded: Bool) throws {
         guard !entries.isEmpty else { return }
         try file.update(defaultValue: StoredData()) { data in
             let me = data.player?.id
-            for entry in entries where !entry.isDemo && entry.playerID != me {
-                Self.merge(entry, into: &data.importedScores)
+            for entry in entries where !entry.isDemo {
+                if entry.playerID != me {
+                    Self.merge(entry, into: &data.importedScores)
+                } else if sessionEnded {
+                    var sessions = data.sharedSessionIDs ?? []
+                    sessions.insert(entry.sessionID)
+                    data.sharedSessionIDs = sessions
+                }
             }
         }
     }

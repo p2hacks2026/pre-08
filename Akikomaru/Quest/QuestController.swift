@@ -1,18 +1,6 @@
 import Combine
 import Foundation
 
-struct QuestResultRecord: Equatable {
-    let sessionID: String
-    let playerID: PlayerID
-    let value: PeerMessage.Result
-    let isDemo: Bool
-}
-
-@MainActor
-protocol ResultSink: AnyObject {
-    func record(result: QuestResultRecord, provisional: Bool)
-}
-
 @MainActor
 final class InMemoryResultSink: ResultSink {
     struct Entry {
@@ -22,9 +10,11 @@ final class InMemoryResultSink: ResultSink {
 
     private(set) var entries: [String: Entry] = [:]
 
-    func record(result: QuestResultRecord, provisional: Bool) {
-        if entries[result.sessionID]?.provisional == false { return }
-        entries[result.sessionID] = Entry(result: result, provisional: provisional)
+    func record(result: QuestResultRecord, provisional: Bool) -> HistoryEntry? {
+        if entries[result.session.id]?.provisional != false {
+            entries[result.session.id] = Entry(result: result, provisional: provisional)
+        }
+        return nil
     }
 }
 
@@ -33,7 +23,11 @@ final class QuestController: ObservableObject, QuestControlling {
     @Published private(set) var state: QuestScreenState = .onboarding
     let service: ParticipantService
     private let sink: ResultSink
+    private let store: StoreResultSink?
+    private var contacts: [Int: Contact] = [:]
+    @Published private(set) var storageError: String?
     private var records: [String: InMemoryResultSink.Entry] = [:]
+    private var pendingCancellation: (session: String, value: PeerMessage.Result)?
     private var activeSession: String?
     private var ending: FinishReason?
     // ending が親機と60秒つながらずに決めた仮の時間切れなら true。S07 を閉じる前なら親機の確定で置き換える。
@@ -46,11 +40,38 @@ final class QuestController: ObservableObject, QuestControlling {
     private var demoXP = Rules.demoStartXP
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    init(playerID: PlayerID = UUID(), startingXP: Int = 0, resultSink: ResultSink? = nil) {
-        service = ParticipantService(id: playerID)
-        sink = resultSink ?? InMemoryResultSink()
-        baseXP = max(0, startingXP)
+    init(playerID: PlayerID = UUID(), startingXP: Int = 0, resultSink: ResultSink? = nil,
+         store: StoreResultSink? = nil) {
+        self.store = store
+        let savedPlayer = try? store?.players.player()
+        service = ParticipantService(id: savedPlayer?.id ?? playerID)
+        if let resultSink { sink = resultSink }
+        else if let store { sink = store }
+        else { sink = InMemoryResultSink() }
+        baseXP = savedPlayer?.totalXP ?? max(0, startingXP)
         service.xp = baseXP
+        if let store {
+            service.ledgerEntries = { try store.ranking.exchangeEntries() }
+            service.importLedger = { try store.ranking.importEntries($0) }
+            service.persistSessionResults = { [weak self] results, session in
+                guard let self, let metadata = self.service.sessions[session] else { return false }
+                return self.save { try store.importResults(results, session: metadata) }
+            }
+            service.prepareDemo = { [weak self] session in
+                self?.save { try store.demo.start(sessionID: session) } ?? false
+            }
+            if let savedPlayer { service.nickname = savedPlayer.nickname }
+            save {
+                let demo = try store.demo.load()
+                service.demo = demo.isEnabled
+                demoXP = demo.totalXP
+                try refreshHistory()
+            }
+            if savedPlayer != nil { showHome() }
+        }
+        service.persistResult = { [weak self] value, session in
+            self?.record(value, session: session, provisional: false) ?? false
+        }
         service.onNotice = { [weak self] body, session in self?.receive(body, session: session) }
         service.onTick = { [weak self] in self?.tick() }
         service.canReport = { [weak self] in
@@ -63,13 +84,40 @@ final class QuestController: ObservableObject, QuestControlling {
         }
     }
 
-    func open() { service.open() }
+    func open() {
+        if !service.nickname.isEmpty { service.open() }
+    }
+
+    @discardableResult
+    private func save(_ action: () throws -> Void) -> Bool {
+        do {
+            try action()
+            storageError = nil
+            return true
+        } catch {
+            storageError = "端末のデータを読み書きできませんでした"
+            return false
+        }
+    }
+
+    private func refreshHistory() throws {
+        guard let store else { return }
+        service.reunionEnabled = try store.flags.load().reunionEnabled
+        let history = service.reunionEnabled ? try store.history.partnerHistory() : []
+        service.priorCompletions = Dictionary(uniqueKeysWithValues: history.map {
+            ($0.partnerID, $0.completionCount)
+        })
+    }
 
     func close() { service.close() }
 
     func setNickname(_ nickname: String) {
         let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !service.isBusy, service.joined == nil else { return }
+        if let store {
+            guard case .onboarding = state else { return }
+            guard save({ _ = try store.players.create(id: service.playerID, nickname: name) }) else { return }
+        }
         service.nickname = name
         service.open()
         service.publishNickname()
@@ -78,12 +126,14 @@ final class QuestController: ObservableObject, QuestControlling {
 
     func setDemoMode(_ enabled: Bool) {
         guard case .home = state, !service.isBusy, service.joined == nil else { return }
+        guard save({ try store?.demo.setEnabled(enabled) }) else { return }
         service.demo = enabled
         showHome()
     }
 
     func applyDemoStart() {
         guard case .home = state, !service.isBusy, service.joined == nil else { return }
+        guard save({ try store?.demo.reset() }) else { return }
         demoXP = Rules.demoStartXP
         showHome()
     }
@@ -96,6 +146,7 @@ final class QuestController: ObservableObject, QuestControlling {
 
     func join() {
         guard case .home = state, !service.isBusy else { return }
+        guard save({ try refreshHistory() }) else { return }
         service.enter(nextOccurrence(at: Date()))
         showHome()
     }
@@ -158,7 +209,9 @@ final class QuestController: ObservableObject, QuestControlling {
     }
 
     func appDidEnterBackground() { service.background() }
-    func appWillEnterForeground() { service.foreground() }
+    func appWillEnterForeground() {
+        if !service.nickname.isEmpty { service.foreground() }
+    }
 
     private func nextOccurrence(at date: Date) -> Schedule.Occurrence {
         guard debugSchedule else { return Schedule.next(from: date) }
@@ -185,6 +238,10 @@ final class QuestController: ObservableObject, QuestControlling {
     }
 
     private func tick() {
+        if let pending = pendingCancellation, record(pending.value, session: pending.session, provisional: false) {
+            pendingCancellation = nil
+            if case .joinFailed = state { update(.cancelled(award: pending.value.total)) }
+        }
         if let session = activeSession, records[session] == nil,
            QuestFlow.expired(since: service.hostMissingSince, now: uptime) {
             provisionalResult(session: session)
@@ -226,15 +283,21 @@ final class QuestController: ObservableObject, QuestControlling {
         switch body {
         case .start:
             activeSession = session
+            contacts.removeAll()
             if service.isWaiting {
                 state = .waiting(secondsLeft: service.waitingSeconds, participantCount: service.waitingCount)
             } else { announceStart() }
         case let .startFailed(message):
             state = .joinFailed(message: message)
         case let .playerResult(value):
-            let demo = records[session]?.result.isDemo ?? (session == activeSession && service.roundIsDemo)
-            record(value, session: session, demo: demo, provisional: false)
-            if value.reason == .cancelled { state = .cancelled(award: value.total) }
+            if value.reason == .cancelled {
+                if record(value, session: session, provisional: false) {
+                    state = .cancelled(award: value.total)
+                } else {
+                    pendingCancellation = (session, value)
+                    update(.joinFailed(message: "参加賞を保存できませんでした"))
+                }
+            }
             else if activeSession == session {
                 // 仮の時間切れのまま S07 を出していれば、親機が確定した終わり方に置き換える（§6.2）。
                 if endingIsProvisional { acceptEnding(value.reason) }
@@ -248,6 +311,7 @@ final class QuestController: ObservableObject, QuestControlling {
             case .touchRejected:
                 if case .judging = state { state = .searching(searchInfo()) }
             case let .touchResolved(value):
+                if let contact = value.contact { contacts[contact.judgmentID] = contact }
                 guard ending == nil else { return }
                 if case .completed = value.outcome { acceptEnding(.completed, outcome: value.outcome) }
                 else if case let .confirmingLeave(info) = state, info.isConfirmingLeave { return }
@@ -301,16 +365,42 @@ final class QuestController: ObservableObject, QuestControlling {
                               partners: value.partners, isProvisional: entry.provisional))
     }
 
-    private func record(_ value: PeerMessage.Result, session: String, demo: Bool, provisional: Bool) {
-        if records[session]?.provisional == false { return }
-        let result = QuestResultRecord(sessionID: session, playerID: service.playerID, value: value, isDemo: demo)
-        records[session] = .init(result: result, provisional: provisional)
-        sink.record(result: result, provisional: provisional)
-        if demo { demoXP = value.xpAfter }
-        // 自分の開始XPは次の回の lineupAck で親機にだけ送る（hello では配らない）。
-        service.xp = records.values.filter { !$0.result.isDemo }.reduce(baseXP) {
-            Scoring.xp(after: $1.result.value.breakdown, startingXP: $0)
+    @discardableResult
+    private func record(_ value: PeerMessage.Result, session: String, provisional: Bool) -> Bool {
+        if records[session]?.provisional == false { return true }
+        guard let metadata = service.sessions[session] else { return false }
+        let snapshot = Session(id: session, kind: metadata.kind, slot: metadata.slot,
+                               startedAt: metadata.startedAt, floor: metadata.floor,
+                               participants: metadata.participants, role: value.role, isDemo: metadata.isDemo)
+        var shown = value
+        guard save({
+            let record = QuestResultRecord(value: value, session: snapshot)
+            if let entry = try sink.record(result: record, provisional: provisional) {
+                shown.levelBefore = entry.result.levelBefore
+                shown.levelAfter = entry.result.levelAfter
+            }
+        }) else {
+            if metadata.isDemo, let demo = try? store?.demo.load(), demo.sessionID != session {
+                storageError = nil
+                return true
+            }
+            return false
         }
+        let result = QuestResultRecord(value: shown, session: snapshot)
+        records[session] = .init(result: result, provisional: provisional)
+        if metadata.isDemo { demoXP = value.xpAfter }
+        if let store {
+            save {
+                service.xp = try store.players.player()?.totalXP ?? baseXP
+                try refreshHistory()
+            }
+            service.publishNickname()
+        } else {
+            service.xp = records.values.filter { !$0.result.session.isDemo }.reduce(baseXP) {
+                Scoring.xp(after: $1.result.value.breakdown, startingXP: $0)
+            }
+        }
+        return true
     }
 
     private func provisionalResult(session: String) {
@@ -320,11 +410,19 @@ final class QuestController: ObservableObject, QuestControlling {
                                                        timeBonus: service.timeBonus)
         let before = service.startingXP
         let after = Scoring.xp(after: breakdown, startingXP: before)
-        record(.init(role: service.isQuestion ? .question : nil, reason: reason,
-                     breakdown: breakdown, total: breakdown.total, partners: [],
+        let touches = contacts.values.sorted { $0.judgmentID < $1.judgmentID }
+        var seen: Set<PlayerID> = []
+        let partners = touches.compactMap { contact -> PartnerSummary? in
+            guard seen.insert(contact.partnerID).inserted,
+                  let player = service.sessions[session]?.participants.first(where: { $0.id == contact.partnerID })
+            else { return nil }
+            return PartnerSummary(id: player.id, nickname: player.nickname, profile: player.profile)
+        }
+        guard record(.init(role: service.isQuestion ? .question : nil, reason: reason,
+                     breakdown: breakdown, total: breakdown.total, partners: partners,
                      xpBefore: before, xpAfter: after,
-                     levelBefore: Scoring.level(for: before), levelAfter: Scoring.level(for: after)),
-               session: session, demo: service.roundIsDemo, provisional: true)
+                     levelBefore: Scoring.level(for: before), levelAfter: Scoring.level(for: after), contacts: touches),
+               session: session, provisional: true) else { return }
         service.pauseForProvisionalResult()
         if ending == nil {
             acceptEnding(reason)
