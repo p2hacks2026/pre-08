@@ -43,13 +43,14 @@ final class CoordinatorService {
     }
 
     func start(secondsUntilStart: Int = 0, uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        startUptime = uptime + TimeInterval(secondsUntilStart)
+        // 開始と終わりは GameEngine の開始時刻（判定の締切と同じ基準）から決める。秒の切り上げは表示のときだけ。
+        startUptime = uptime + max(0, engine.startedAt.timeIntervalSinceNow)
         // 自分宛ても参加者の受信経路を通す。
         let ordered = participants.filter { $0.id != host } + participants.filter { $0.id == host }
         for participant in ordered {
             if let start = startMessage(for: participant.id, uptime: uptime) { deliver(.start(start), to: participant.id) }
         }
-        if secondsUntilStart == 0 { begin() }
+        if uptime >= startUptime { begin() }
     }
 
     // 宛先ごとに組み立てる。開始XPと「？」かどうかは本人の分だけ。送り直すときは親機の時計で残りと経過を入れる。
@@ -67,8 +68,9 @@ final class CoordinatorService {
 
     private func sendClock(uptime: TimeInterval) {
         lastClock = uptime
+        // 判定の締切（engine.endsAt）と同じ基準で残り秒数を配る。
         let untilStart = max(0, startUptime - uptime)
-        let untilEnd = max(0, startUptime + engine.rules.duration - uptime)
+        let untilEnd = max(0, startUptime - uptime + engine.rules.duration)
         for participant in participants where !withdrawn.contains(participant.id) && (!begun || isActive(participant.id)) {
             deliver(.clock(untilStart: untilStart, untilEnd: untilEnd), to: participant.id)
         }

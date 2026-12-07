@@ -4,7 +4,11 @@ import SwiftUI
 @MainActor
 struct DebugQuestView: View {
     @Environment(\.scenePhase) private var phase
-    @StateObject private var controller = QuestController()
+    // 保存・同期・再起動後の初回起動（F0）を実機で確かめるため、画面と同じ AppServices(.device) を使う。
+    @StateObject private var services: AppServices = (try? AppServices(backend: .device))
+        ?? AppServices(backend: .device, directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("Akikomaru", isDirectory: true))
+    private var controller: QuestController { services.deviceController! }
     @State private var nickname = ""
     @State private var demo = false
     @State private var fastSchedule = false
@@ -34,6 +38,16 @@ struct DebugQuestView: View {
                             .disabled(info.isJoined || controller.service.isBusy)
                     default: roundState
                     }
+                }
+                Section("保存と同期") {
+                    Button("デモ開始（開始XP 25）") { controller.applyDemoStart() }
+                    Button("ランキングを開いたことにする（同期）") { services.rankingDidOpen() }
+                    LabeledContent("最終同期", value: services.lastRankingSync.map { Self.clock.string(from: $0) } ?? "—")
+                    LabeledContent("同期できた端末", value: "\(services.syncedDeviceCount)台")
+                    ForEach(Array(((try? services.ranking.thisWeek()) ?? []).enumerated()), id: \.offset) { item in
+                        Text("\(item.element.nickname) \(item.element.points)点")
+                    }
+                    if let error = services.storageError { Text(error).foregroundStyle(.red) }
                 }
                 LinkStatus(service: controller.service)
             }

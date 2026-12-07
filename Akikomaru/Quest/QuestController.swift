@@ -55,7 +55,10 @@ final class QuestController: ObservableObject, QuestControlling {
             service.importLedger = { try store.ranking.importEntries($0) }
             service.persistSessionResults = { [weak self] results, session in
                 guard let self, let metadata = self.service.sessions[session] else { return false }
-                return self.save { try store.importResults(results, session: metadata) }
+                guard self.save({ try store.importResults(results, session: metadata) }) else { return false }
+                // 全員の終了を確かめたので、この回の完成回数を hello に含めてよい。
+                if self.save({ try self.refreshHistory() }) { self.service.publishNickname() }
+                return true
             }
             service.prepareDemo = { [weak self] session in
                 self?.save { try store.demo.start(sessionID: session) } ?? false
@@ -103,7 +106,7 @@ final class QuestController: ObservableObject, QuestControlling {
     private func refreshHistory() throws {
         guard let store else { return }
         service.reunionEnabled = try store.flags.load().reunionEnabled
-        let history = service.reunionEnabled ? try store.history.partnerHistory() : []
+        let history = service.reunionEnabled ? try store.history.announcedPartnerHistory() : []
         service.priorCompletions = Dictionary(uniqueKeysWithValues: history.map {
             ($0.partnerID, $0.completionCount)
         })
@@ -394,7 +397,7 @@ final class QuestController: ObservableObject, QuestControlling {
                 service.xp = try store.players.player()?.totalXP ?? baseXP
                 try refreshHistory()
             }
-            service.publishNickname()
+            // hello は送り直さない（完成回数は sessionResults を受け取ってから知らせる）。
         } else {
             service.xp = records.values.filter { !$0.result.session.isDemo }.reduce(baseXP) {
                 Scoring.xp(after: $1.result.value.breakdown, startingXP: $0)

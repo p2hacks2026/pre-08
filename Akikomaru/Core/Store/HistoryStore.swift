@@ -32,6 +32,16 @@ public struct HistoryStore {
         Self.completions(in: try displayEntries())
     }
 
+    /// hello でほかの端末に知らせる完成回数。回の途中で誰と誰が完成したか（棒と丸の組）が分からないよう、
+    /// sessionResults で全員の終了を確かめた回と、親機が戻らず仮の結果で終わった回だけを数える。
+    public func announcedPartnerHistory() throws -> [PartnerHistory] {
+        let data = try file.read(defaultValue: StoredData())
+        let shared = data.sharedSessionIDs ?? []
+        return Self.completions(in: data.history.filter {
+            shared.contains($0.session.id) || $0.result.isProvisional
+        })
+    }
+
     public func priorCompletions(for playerID: PlayerID) throws -> Set<PlayerPair> {
         Set(try partnerHistory().map { PlayerPair(playerID, $0.partnerID) })
     }

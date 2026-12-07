@@ -100,4 +100,26 @@ final class StoreResultSinkTests: XCTestCase {
         XCTAssertEqual(try store.ranking.entries(), [score])
         XCTAssertEqual(try store.ranking.thisWeek(now: now).map(\.points), [15])
     }
+
+    // hello で知らせる完成回数は、sessionResults で全員の終了を確かめた回だけを数える。
+    func testAnnouncedCompletionsWaitForSessionResults() throws {
+        let store = StoreResultSink(directory: directory)
+        let player = try store.players.loadOrCreate(nickname: "A")
+        let partner = UUID()
+        let start = Date()
+        let session = Session(id: "round", kind: .realtime, startedAt: start,
+                              participants: [player.participant()], role: .bar)
+        let contact = Contact(judgmentID: 1, sessionID: "round", partnerID: partner,
+                              outcome: .completed(base: 10, commonBonus: 0, reunionBonus: 0),
+                              points: 10, lifeChange: 0, occurredAt: start)
+        let value = PeerMessage.Result(role: .bar, reason: .completed, breakdown: .init(base: 10), total: 10,
+                                       partners: [], xpBefore: 0, xpAfter: 10, levelBefore: 1, levelAfter: 1,
+                                       contacts: [contact])
+        _ = try store.save(value, session: session, provisional: false)
+        XCTAssertEqual(try store.history.partnerHistory().count, 1)
+        XCTAssertTrue(try store.history.announcedPartnerHistory().isEmpty)
+        let own = try XCTUnwrap(store.ranking.entries().first)
+        try store.importResults([.init(score: own, role: .bar)], session: session)
+        XCTAssertEqual(try store.history.announcedPartnerHistory().map(\.completionCount), [1])
+    }
 }

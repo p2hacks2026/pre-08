@@ -61,6 +61,8 @@ public struct Rules: Codable, Equatable, Sendable {
     static let manualAckWindow: TimeInterval = 1
     // 仕様外: 親機が開始までと終わりまでの残り秒数を配る間隔。各端末は表示をこれに合わせる。
     static let clockSyncInterval: TimeInterval = 5
+    // 仕様外: 本人の結果を保存できなかったとき、親機に問い合わせ直す間隔。
+    static let resultRetryInterval: TimeInterval = 5
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }

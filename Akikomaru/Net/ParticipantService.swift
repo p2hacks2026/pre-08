@@ -48,6 +48,9 @@ final class ParticipantService: ObservableObject {
     var importLedger: (([ScoreEntry]) throws -> Void)?
     @Published private(set) var lastLedgerSync: Date?
     @Published private(set) var syncedPeers: Set<PlayerID> = []
+    // 本人の結果を保存できなかった回と、その親機。保存できるまで親機に問い合わせて playerResult を受け取り直す。
+    private var unsavedResults: [String: PlayerID] = [:]
+    private var lastResultRetry: TimeInterval = 0
     private var pendingLedger: [PlayerID: UUID] = [:]
     // 自分の開始XP。lineupAck で親機にだけ送る（hello には入れない）。
     var xp = 0
@@ -396,9 +399,9 @@ final class ParticipantService: ObservableObject {
         let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: SampleData.profile(for: name), priorCompletions: priorCompletions)]
             + candidates.sorted { HostElection.isPreferred($0.id, over: $1.id) }
         let participants = names.map {
-            // F9 のサンプル1項目はデモ台本の完成に使う。
+            // 共通点は各端末が hello で送ったプロフィール（F9 のサンプル）で採点する。
             Participant(id: $0.id, nickname: $0.nickname,
-                        profile: SampleData.profile(for: $0.nickname),
+                        profile: $0.profile,
                         startingXP: $0.id == id ? xp : startingXP[$0.id] ?? 0)
         }
         do {
@@ -454,6 +457,12 @@ final class ParticipantService: ObservableObject {
         if isWaiting, sessionID != nil {
             waitingSeconds = Int(ceil(max(0, startsAt - uptime)))
             if uptime >= startsAt { beginPlaying() }
+        }
+        if !unsavedResults.isEmpty, uptime - lastResultRetry >= Rules.resultRetryInterval {
+            lastResultRetry = uptime
+            for (session, host) in unsavedResults where peers[host] != nil || host == id {
+                send(.init(sessionID: session, body: .stateQuery), to: host)
+            }
         }
         let now = Date()
         for service in hostedRounds.values where service.isRunning { service.tick(at: now, uptime: uptime) }
@@ -670,11 +679,14 @@ final class ParticipantService: ObservableObject {
             hostedRounds[message.sessionID]?.receive(message, from: sender, at: Date(), uptime: uptime)
             return
         case let .playerResult(value) where message.sessionID != sessionID:
-            if formerHosts[message.sessionID] == sender,
-               persistResult?(value, message.sessionID) != false {
-                onNotice?(message.body, message.sessionID)
-                send(.init(sessionID: message.sessionID, body: .resultReceipt(sessionResults: false)), to: sender)
+            guard formerHosts[message.sessionID] == sender else { return }
+            guard persistResult?(value, message.sessionID) != false else {
+                unsavedResults[message.sessionID] = sender
+                return
             }
+            unsavedResults[message.sessionID] = nil
+            onNotice?(message.body, message.sessionID)
+            send(.init(sessionID: message.sessionID, body: .resultReceipt(sessionResults: false)), to: sender)
             return
         case let .sessionResults(results):
             if formerHosts[message.sessionID] == sender,
@@ -824,7 +836,12 @@ final class ParticipantService: ObservableObject {
             endsAt = 0
             log("timeUp 時間切れ")
         case let .playerResult(value):
-            guard persistResult?(value, session) != false else { return }
+            guard persistResult?(value, session) != false else {
+                // 受け取りを返さず、保存できるまで親機に問い合わせる（親機は playerResult を送り直す）。
+                if let host { unsavedResults[session] = host }
+                return
+            }
+            unsavedResults[session] = nil
             result = value
             points = value.total
             log("playerResult \(value.total)点")

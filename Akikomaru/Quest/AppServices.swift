@@ -45,6 +45,8 @@ final class AppServices: ObservableObject {
         self.init(backend: backend, directory: root.appendingPathComponent("Akikomaru", isDirectory: true))
     }
 
+    // 実機試験画面（DebugQuestView）が試験用の操作に使う。
+    var deviceController: QuestController? { device }
     var lastRankingSync: Date? { device?.service.lastLedgerSync }
     var syncedDeviceCount: Int { device?.service.syncedPeers.count ?? 0 }
     var storageError: String? { device?.storageError }
