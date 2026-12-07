@@ -106,8 +106,8 @@ public struct GameEngine: Sendable {
                 closeUnplayable(notices: &notices)
             }
         case .timeUp:
-            // 仕様外: 時間切れは親機の時計で制限時間になったときに列に入る。時刻が制限時間前でも、届いた時点で処理する。
-            expire(notices: &notices)
+            // 時間切れは上の制限時間以上の判定だけで確定する。時刻が制限時間より前の時間切れは無視する。
+            break
         }
         return GameUpdate(notices: notices, remainingPlayers: remainingPlayers)
     }

@@ -143,11 +143,6 @@ final class MockQuestController: ObservableObject, QuestControlling {
             state = .joinFailed(message: "手動開始には\(Rules.minimumPlayers)人以上必要です")
             return
         }
-        // 自分のニックネームが台本の名前と合わなければ「？」へ回さず、理由を出す。
-        if demoRun, DemoCasting.scriptedRole(for: nickname) == nil {
-            state = .joinFailed(message: DemoLineupProblem.unscriptedNickname(nickname).message)
-            return
-        }
         let count: Int
         if demoRun {
             count = Rules.demoMaxPlayers
@@ -180,9 +175,15 @@ final class MockQuestController: ObservableObject, QuestControlling {
 
     private func begin(count: Int, manual: Bool, demoRun: Bool) {
         let xp = isDemoMode ? demoXP : normalXP
-        // 仕様外: デモのほかの2台はMockが演じる。3人目の名前は台本の外ならなんでもよい。
-        let names = demoRun ? [Rules.demoBarName, Rules.demoDotName, "3人目"]
-            : (1...count).map { "参加者 \($0)" }
+        // 仕様外: デモのほかの2台はMockが演じる。自分がみのり・しんのすけでなければ自分が3人目（「？」）になり、
+        // 3人目の名前はなんでもよい。台本の名前がそろわなければ GameEngine が配役できない理由を返す。
+        let names: [String]
+        if demoRun {
+            let scripted = [Rules.demoBarName, Rules.demoDotName]
+            names = scripted.contains(nickname) ? scripted + ["3人目"] : scripted + [nickname]
+        } else {
+            names = (1...count).map { "参加者 \($0)" }
+        }
         let lineup = names.map {
             Participant(nickname: $0, profile: ["趣味": "音楽"], startingXP: xp)
         }

@@ -494,6 +494,25 @@ final class GameEngineTests: XCTestCase {
         }
     }
 
+    func testTimeUpBeforeLimitIsIgnored() throws {
+        var game = try round(2)
+        let bar = game.ids(.bar)[0]
+        let dot = game.ids(.dot)[0]
+        let early = game.timeUp(at: game.engine.endsAt.addingTimeInterval(-1))
+        XCTAssertTrue(early.notices.isEmpty)
+        XCTAssertEqual(early.remainingPlayers, 2)
+        // 制限時間内の触れ合いはそのあとも判定する。
+        game.touch(bar, dot, at: game.engine.endsAt.addingTimeInterval(-0.5))
+        for id in [bar, dot] { XCTAssertEqual(game[id].finishReason, .completed) }
+    }
+
+    func testTimeUpBeforeLimitDoesNotBlockTheRealTimeUp() throws {
+        var game = try round(2)
+        game.timeUp(at: game.engine.endsAt.addingTimeInterval(-1))
+        XCTAssertEqual(game.timeUp().notices.count, 2)
+        for id in game.lineup.map(\.id) { assertEnded(game, id, .timeUp, total: 5) }
+    }
+
     func testLeaveBeforeLimitStillEndsAsLeftWhenTimeUpComesLater() throws {
         var game = try round(2)
         let bar = game.ids(.bar)[0]
@@ -509,11 +528,19 @@ final class GameEngineTests: XCTestCase {
         var game = try round(4)
         let bars = game.ids(.bar)
         let dots = game.ids(.dot)
-        game.touch(bars[0], dots[0], at: game.engine.endsAt.addingTimeInterval(-120))
-        XCTAssertEqual(game.engine.remainingPlayers, 2)
-        XCTAssertNil(game[dots[1]].finishReason)
-        // 丸は制限時間の30秒前に切れ、猶予（60秒）が満ちる前に時間切れになる。
+        // 最後に残る丸 dots[1] は制限時間の30秒前に切れる（「抜けた」は猶予の60秒が満ちるまで確定しない）。
         let disconnectedAt = game.engine.endsAt.addingTimeInterval(-30)
+        // 猶予中（15秒前）にほかの組が完成する。切れた丸もプレイ中として数え、棒と丸がそろうので終わらない。
+        let completion = game.touch(bars[0], dots[0], at: game.engine.endsAt.addingTimeInterval(-15))
+        XCTAssertEqual(completion.remainingPlayers, 2)
+        XCTAssertFalse(completion.notices.contains { notice in
+            if case .playerEnded = notice { return true }
+            return false
+        })
+        XCTAssertNil(game[bars[1]].finishReason)
+        XCTAssertNil(game[dots[1]].finishReason)
+        // 猶予が満ちる前に時間切れになる。
+        XCTAssertLessThan(game.engine.endsAt, disconnectedAt.addingTimeInterval(Rules.disconnectGrace))
         let update = game.timeUp()
         XCTAssertEqual(update.notices.count, 2)
         XCTAssertTrue(update.notices.contains(.playerEnded(player: bars[1], reason: .timeUp)))
