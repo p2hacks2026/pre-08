@@ -20,6 +20,9 @@ final class CoordinatorService {
     private var seenReports: Set<UUID> = []
     private var receivedResults: Set<PlayerID> = []
     private var receivedSessionResults: Set<PlayerID> = []
+    // start の後に lineupWithdraw を送ってきた端末（別の回に入った、または中止にした）。開始の時点の「抜けた」として扱う。
+    private var withdrawn: Set<PlayerID> = []
+    private var lastClock: TimeInterval?
     private let send: (PeerMessage, PlayerID) -> Void
 
     var isRunning: Bool { engine.remainingPlayers > 0 }
@@ -41,23 +44,49 @@ final class CoordinatorService {
         startUptime = uptime + TimeInterval(secondsUntilStart)
         // 自分宛ても参加者の受信経路を通す。
         let ordered = participants.filter { $0.id != host } + participants.filter { $0.id == host }
-        let members = participants.map { PeerMessage.Member(id: $0.id, nickname: $0.nickname) }
         for participant in ordered {
-            guard let player = engine.players[participant.id] else { continue }
-            // 宛先ごとに組み立てる。開始XPと「？」かどうかは本人の分だけ。
-            deliver(.start(.init(
-                participants: members, startingXP: player.startingXP,
-                secondsUntilStart: secondsUntilStart, duration: engine.rules.duration,
-                floor: engine.floor, hasTimeBonus: !engine.isDemo && engine.slot?.hasTimeBonus == true, isQuestion: player.role == .question,
-                lives: player.role == .question ? nil : engine.rules.startingLives, isDemo: engine.isDemo
-            )), to: participant.id)
+            if let start = startMessage(for: participant.id, uptime: uptime) { deliver(.start(start), to: participant.id) }
         }
         if secondsUntilStart == 0 { begin() }
     }
 
+    // 宛先ごとに組み立てる。開始XPと「？」かどうかは本人の分だけ。送り直すときは親機の時計で残りと経過を入れる。
+    private func startMessage(for id: PlayerID, uptime: TimeInterval) -> PeerMessage.Start? {
+        guard let player = engine.players[id] else { return nil }
+        let members = participants.map { PeerMessage.Member(id: $0.id, nickname: $0.nickname) }
+        return .init(
+            participants: members, startingXP: player.startingXP,
+            secondsUntilStart: Int(ceil(max(0, startUptime - uptime))), duration: engine.rules.duration,
+            floor: engine.floor, hasTimeBonus: !engine.isDemo && engine.slot?.hasTimeBonus == true, isQuestion: player.role == .question,
+            lives: player.role == .question ? nil : engine.rules.startingLives, isDemo: engine.isDemo,
+            elapsed: max(0, uptime - startUptime)
+        )
+    }
+
+    private func sendClock(uptime: TimeInterval) {
+        lastClock = uptime
+        let untilStart = max(0, startUptime - uptime)
+        let untilEnd = max(0, startUptime + engine.rules.duration - uptime)
+        for participant in participants where !withdrawn.contains(participant.id) && (!begun || isActive(participant.id)) {
+            deliver(.clock(untilStart: untilStart, untilEnd: untilEnd), to: participant.id)
+        }
+    }
+
+    // start を受け取れなかった端末が取り消してきたとき。開始前なら開始の時点の「抜けた」、開始後なら列で「抜けた」を処理する。
+    func withdraw(_ player: PlayerID, at now: Date, uptime: TimeInterval) {
+        guard player != host, participantIDs.contains(player), withdrawn.insert(player).inserted else { return }
+        pending[player] = nil
+        guard begun, isActive(player) else { return }
+        tick(at: now, uptime: uptime)
+        guard isActive(player) else { return }
+        process(.leave(player, at: now))
+        rejectInactivePending()
+    }
+
     private func begin() {
         begun = true
-        let update = engine.applyStartingDepartures(Set(disconnectedSince.keys))
+        lastClock = nil  // 開始の直後の tick で残り秒数を配り直す。
+        let update = engine.applyStartingDepartures(Set(disconnectedSince.keys).union(withdrawn))
         publish(update, previousRemaining: participants.count)
         if update.remainingPlayers == participants.count {
             for participant in participants {
@@ -79,7 +108,10 @@ final class CoordinatorService {
     }
 
     private func recover(_ player: PlayerID) {
-        guard let state = engine.players[player] else { return }
+        guard let state = engine.players[player], !withdrawn.contains(player) else { return }
+        // start を受け損ねた端末のために、まだプレイ中なら start を経過時間つきで送り直す（受け取り済みの端末は無視する）。
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if isActive(player), let start = startMessage(for: player, uptime: uptime) { deliver(.start(start), to: player) }
         let result = DeliveryBuilder.result(for: state)
         deliver(.stateReply(points: state.finishReason == nil ? state.points.beforeMultiplier : state.points.total,
                             lives: state.lives, result: result), to: player)
@@ -160,6 +192,7 @@ final class CoordinatorService {
     }
 
     func tick(at now: Date, uptime: TimeInterval) {
+        if isRunning, lastClock.map({ uptime - $0 >= Rules.clockSyncInterval }) ?? true { sendClock(uptime: uptime) }
         guard uptime >= startUptime else { return }
         if !begun { begin() }
         let expired = participantIDs.compactMap { player -> (PlayerID, TimeInterval)? in

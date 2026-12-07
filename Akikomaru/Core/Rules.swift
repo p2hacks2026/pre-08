@@ -57,6 +57,10 @@ public struct Rules: Codable, Equatable, Sendable {
     static let maximumPlayers = 4
     // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
     static let startAnnouncementWait: TimeInterval = 1
+    // 仕様外: 手動開始で lineup を送ってから lineupAck を待つ時間。
+    static let manualAckWindow: TimeInterval = 1
+    // 仕様外: 親機が開始までと終わりまでの残り秒数を配る間隔。各端末は表示をこれに合わせる。
+    static let clockSyncInterval: TimeInterval = 5
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }

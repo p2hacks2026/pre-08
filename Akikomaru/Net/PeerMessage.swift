@@ -21,8 +21,8 @@ struct PeerMessage: Codable, Equatable {
         let joinedSlot: String?
         let profile: [String: String]
         let priorCompletions: [PlayerID: Int]
-        // 仕様外: 親機が本人の XP の前後を計算できるよう、自分の開始XPを知らせる。
-        var startingXP: Int = 0
+        // hello はつながっている全員に届くので、XP とレベルは入れない（点が推測できるため）。
+        // 開始XPは lineupAck で親機にだけ送る。
     }
 
     // 参加者一覧に載せるのは ID とニックネームだけ。開始XPやプロフィールは載せない（§10）。
@@ -49,6 +49,8 @@ struct PeerMessage: Codable, Equatable {
         let lives: Int?
         // 仕様外: 結果をデモ用の記録に渡すため、開始時にデモかどうか知らせる。
         var isDemo: Bool = false
+        // 仕様外: つなぎ直した端末に送り直すとき、開始からの経過秒数（開始前は0）。
+        var elapsed: TimeInterval = 0
     }
 
     struct Report: Codable, Equatable {
@@ -110,7 +112,12 @@ struct PeerMessage: Codable, Equatable {
         case resultReceipt(sessionResults: Bool)
         case away
         case back
-        case lineupAck
+        // 仕様外: 自分の開始XPは親機にだけ、この受け取りに入れて送る。
+        case lineupAck(startingXP: Int)
+        // 仕様外: lineupAck を返した親機の候補をやめる（より小さいIDの候補に乗り換えた、または受け取れない start が来た）。
+        case lineupWithdraw
+        // 仕様外: 親機が数秒ごとに配る、開始までと終わりまでの残り秒数。
+        case clock(untilStart: TimeInterval, untilEnd: TimeInterval)
         // 仕様外: 候補を取り消すとき、譲った先を知らせる。
         case lineupCancelled(preferred: PlayerID)
         // 仕様外: 開始XPや配役を送らず、確定一覧から外れた端末へ通知する。

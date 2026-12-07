@@ -39,6 +39,7 @@ final class ParticipantService: ObservableObject {
     var canReport: () -> Bool = { true }
     var canAcceptManual: () -> Bool = { true }
     var profile: [String: String] = [:]
+    // 自分の開始XP。lineupAck で親機にだけ送る（hello には入れない）。
     var xp = 0
     private(set) var joined: Schedule.Occurrence?
     private(set) var waitingCount = 0
@@ -47,21 +48,31 @@ final class ParticipantService: ObservableObject {
     private(set) var timeBonus = false
     private(set) var roundIsDemo = false
     private(set) var hostMissingSince: TimeInterval?
+    // 親機から受け取った本人の点を種類ごとに足したもの（仮の結果の内訳に使う、§5.8）。
+    private(set) var receivedBreakdown = PointBreakdown()
     private var backgrounded = false
     private var awaitingState = false
     private var roundReady = false
     private var reportAt: TimeInterval?
-    private var manualCandidates: [PeerMessage.Hello] = []
-    private var manualHost: PlayerID?
-    private var lineupHost: PlayerID?
-    private var lineupSent = false
-    private var lineupCandidates: [PeerMessage.Hello] = []
-    private var lineupAcks: Set<PlayerID> = []
-    private var acknowledgedHost: PlayerID?
+    // どの親機の候補に加わるか（リアルタイムと手動開始で共通）。
+    private var choice: LineupChoice
+    // 自分が親機の候補として送った lineup と、受け取った lineupAck。
+    private var hosting: HostLineup?
+    private var hostingCandidates: [PeerMessage.Hello] = []
+    private var hostingOccurrence: Schedule.Occurrence?
+    private var hostingSentAt: TimeInterval = 0
+    // 自分が親機として start を送った回（自分宛ての start を受け取るまで）。
+    private var ownSession: String?
+    private var realtimeSettled = false
+    private var manualWaitingSince: TimeInterval?
+    private var announcedCandidates: [PeerMessage.Hello] = []
     private var startsAt: TimeInterval = 0
 
     var playerID: PlayerID { id }
-    var isBusy: Bool { sessionID != nil || isAnnouncingStart || manualHost != nil }
+    var isBusy: Bool {
+        sessionID != nil || isAnnouncingStart || hosting != nil || ownSession != nil ||
+            (joined == nil && choice.waitingFor != nil)
+    }
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func enter(_ occurrence: Schedule.Occurrence) {
@@ -77,74 +88,128 @@ final class ParticipantService: ObservableObject {
 
     private func resetEntry() {
         joined = nil
-        lineupHost = nil
-        lineupSent = false
-        lineupCandidates = []
-        lineupAcks = []
-        acknowledgedHost = nil
+        choice.reset()
+        hosting = nil
+        hostingCandidates = []
+        hostingOccurrence = nil
+        ownSession = nil
+        realtimeSettled = false
+        manualWaitingSince = nil
         waitingCount = 0
         publishNickname()
     }
 
     private func settleEntry(at now: Date) {
-        guard let joined, sessionID == nil, now >= joined.deadlineAt else { return }
+        guard let joined, sessionID == nil, ownSession == nil, now >= joined.deadlineAt else { return }
         let slot = QuestFlow.slotID(joined.startAt)
         if QuestFlow.cancelled(now: now, deadline: joined.deadlineAt, committed: false) {
             cancelRound(slot)
             return
         }
-        if lineupHost == nil {
-            lineupCandidates = eligiblePeers.filter { $0.joinedSlot == slot }
-            lineupHost = HostElection.host(among: lineupCandidates.map(\.id) + [id])
-            waitingCount = lineupCandidates.count + 1
-            if waitingCount < Rules.minimumPlayers { cancelRound(slot); return }
+        if !realtimeSettled {
+            realtimeSettled = true
+            let visible = eligiblePeers.filter { $0.joinedSlot == slot }
+            if visible.count + 1 < Rules.minimumPlayers { cancelRound(slot); return }
+            // 締切で見える同じ開催枠の参加者のうち、いちばん小さいIDを親機の候補とみなす（§5.1の2）。
+            if let smallest = HostElection.host(among: visible.map(\.id) + [id]) { hear(smallest) }
+            if choice.isOwnCandidate {
+                openHosting(session: QuestFlow.roundID(slot: slot, host: id), candidates: visible, occurrence: joined)
+            }
         }
         waitingSeconds = Int(ceil(max(0, joined.startAt.timeIntervalSince(now))))
-        guard lineupHost == id else { return }
-        let session = QuestFlow.roundID(slot: slot, host: id)
-        if !lineupSent {
-            lineupSent = true
-            let names = lineupCandidates.map { PeerMessage.Member(id: $0.id, nickname: $0.nickname) }
-            let lineup = PeerMessage.Lineup(kind: .realtime, host: id,
-                                           candidates: [.init(id: id, nickname: name)] + names)
-            for peer in names { send(.init(sessionID: session, body: .lineup(lineup)), to: peer.id) }
-        }
-        guard now.timeIntervalSince(joined.deadlineAt) >= Rules.lineupAckWindow else { return }
-        guard let confirmed = QuestFlow.confirmedParticipants(host: id, candidates: lineupCandidates.map(\.id),
-                                                              acknowledgements: lineupAcks) else {
-            cancelRound(slot)
+        guard hosting != nil, hostingOccurrence != nil,
+              now.timeIntervalSince(joined.deadlineAt) >= Rules.lineupAckWindow else { return }
+        finishHosting(now: now)
+    }
+
+    private func openHosting(session: String, candidates: [PeerMessage.Hello], occurrence: Schedule.Occurrence?) {
+        hosting = HostLineup(session: session, candidates: candidates.map(\.id))
+        hostingCandidates = candidates
+        hostingOccurrence = occurrence
+        hostingSentAt = uptime
+        waitingCount = candidates.count + 1
+        let members = [PeerMessage.Member(id: id, nickname: name)]
+            + candidates.map { PeerMessage.Member(id: $0.id, nickname: $0.nickname) }
+        let lineup = PeerMessage.Lineup(kind: occurrence == nil ? .manual : .realtime, host: id, candidates: members)
+        for peer in candidates { send(.init(sessionID: session, body: .lineup(lineup)), to: peer.id) }
+        log("lineup を送信（\(candidates.count + 1)人）")
+    }
+
+    // lineupAck を待ち終えたら、返した端末だけで start を送る。親機のほかに1台もいなければ中止。
+    private func finishHosting(now: Date) {
+        guard let hosting else { return }
+        let occurrence = hostingOccurrence
+        self.hosting = nil
+        guard let confirmed = hosting.confirmed(host: id) else {
+            if let occurrence { cancelRound(QuestFlow.slotID(occurrence.startAt)) }
+            else { failManual("開始できる参加者がそろっていません") }
             return
         }
-        let accepted = lineupCandidates.filter { confirmed.contains($0.id) }
-        for peer in lineupCandidates where !lineupAcks.contains(peer.id) {
-            send(.init(sessionID: session, body: .lineupExcluded), to: peer.id)
+        for peer in hosting.candidates where !confirmed.contains(peer) {
+            send(.init(sessionID: hosting.session, body: .lineupExcluded), to: peer)
         }
-        beginAsHost(with: accepted, occurrence: joined, now: now)
+        ownSession = hosting.session
+        choice.commitAsHost(session: hosting.session)
+        beginAsHost(with: hostingCandidates.filter { confirmed.contains($0.id) }, startingXP: hosting.acks,
+                    session: hosting.session, occurrence: occurrence, now: now)
+    }
+
+    // 候補を知ったとき（開始の予告、締切で見えたいちばん小さいID）。
+    private func hear(_ candidate: PlayerID) {
+        let wasOwn = choice.isOwnCandidate
+        perform(choice.hear(candidate))
+        afterChoiceChange(wasOwn: wasOwn)
+    }
+
+    private func perform(_ actions: [LineupChoice.Action]) {
+        for action in actions {
+            switch action {
+            case let .acknowledge(ack):
+                send(.init(sessionID: ack.session, body: .lineupAck(startingXP: xp)), to: ack.host)
+            case let .withdraw(ack):
+                send(.init(sessionID: ack.session, body: .lineupWithdraw), to: ack.host)
+            }
+        }
+    }
+
+    // 自分より小さいIDの候補を知ったら、自分の予告と lineup をやめ、lineup を送った端末に譲った先を知らせる。
+    private func afterChoiceChange(wasOwn: Bool) {
+        if wasOwn, !choice.isOwnCandidate, let preferred = choice.waitingFor {
+            if let hosting {
+                for peer in hosting.candidates {
+                    send(.init(sessionID: hosting.session, body: .lineupCancelled(preferred: preferred)), to: peer)
+                }
+                self.hosting = nil
+                log("より小さいIDの親機の候補に譲りました")
+            }
+            cancelAnnouncement()
+        }
+        if joined == nil, sessionID == nil, choice.waitingFor != nil, !choice.isOwnCandidate {
+            manualWaitingSince = manualWaitingSince ?? uptime
+        }
     }
 
     private func receiveLineup(_ lineup: PeerMessage.Lineup, session: String, from sender: PlayerID) {
-        guard let joined, sessionID == nil, lineup.kind == .realtime, lineup.host == sender,
+        guard sessionID == nil, ownSession == nil, lineup.host == sender,
               lineup.candidates.contains(where: { $0.id == id }),
               lineup.candidates.contains(where: { $0.id == sender }),
               (Rules.minimumPlayers...Rules.maximumPlayers).contains(lineup.candidates.count),
               Set(lineup.candidates.map(\.id)).count == lineup.candidates.count else { return }
-        let slot = QuestFlow.slotID(joined.startAt)
-        guard session == QuestFlow.roundID(slot: slot, host: sender),
-              !QuestFlow.cancelled(now: Date(), deadline: joined.deadlineAt, committed: false) else { return }
-        let current = lineupHost ?? HostElection.host(among:
-            eligiblePeers.filter { $0.joinedSlot == slot }.map(\.id) + [id])
-        guard QuestFlow.candidate(sender, replaces: current, committed: false) else { return }
-        if lineupHost == id, lineupSent {
-            let ownSession = QuestFlow.roundID(slot: slot, host: id)
-            for peer in lineupCandidates {
-                send(.init(sessionID: ownSession, body: .lineupCancelled(preferred: sender)), to: peer.id)
-            }
+        switch lineup.kind {
+        case .realtime:
+            guard let joined, session == QuestFlow.roundID(slot: QuestFlow.slotID(joined.startAt), host: sender),
+                  !QuestFlow.cancelled(now: Date(), deadline: joined.deadlineAt, committed: false) else { return }
+        case .manual:
+            guard joined == nil, UUID(uuidString: session) != nil, canAcceptManual() else { return }
+        case .host:
+            return
         }
-        lineupHost = sender
-        acknowledgedHost = sender
+        let wasOwn = choice.isOwnCandidate
+        perform(choice.receiveLineup(host: sender, session: session))
+        afterChoiceChange(wasOwn: wasOwn)
+        guard choice.acknowledged == .init(host: sender, session: session) else { return }
         waitingCount = lineup.candidates.count
-        waitingSeconds = Int(ceil(max(0, joined.startAt.timeIntervalSinceNow)))
-        send(.init(sessionID: session, body: .lineupAck), to: sender)
+        if let joined { waitingSeconds = Int(ceil(max(0, joined.startAt.timeIntervalSinceNow))) }
     }
 
     private func cancelRound(_ slot: String) {
@@ -155,6 +220,12 @@ final class ParticipantService: ObservableObject {
         onNotice?(.playerResult(.init(role: nil, reason: .cancelled, breakdown: points,
                                      total: points.total, partners: [], xpBefore: xp, xpAfter: after,
                                      levelBefore: Scoring.level(for: xp), levelAfter: Scoring.level(for: after))), session)
+    }
+
+    private func failManual(_ message: String) {
+        resetEntry()
+        cancelAnnouncement()
+        onNotice?(.startFailed(message), PeerMessage.lobbyID)
     }
 
     func background() {
@@ -180,7 +251,7 @@ final class ParticipantService: ObservableObject {
 
     func abandonRound() {
         resetRound()
-        publishNickname()
+        resetEntry()
     }
     private var timer: Timer?
     private var host: PlayerID?
@@ -213,6 +284,7 @@ final class ParticipantService: ObservableObject {
     init(id: PlayerID = UUID()) {
         // 仕様外: 保存を伴わない試験のため、アプリを開き直すと端末 ID を作り直す。
         self.id = id
+        choice = LineupChoice(own: id)
         link = PeerLink(id: id)
         link.onConnection = { [weak self] peer, connected in self?.connection(peer, connected: connected) }
         link.onMessage = { [weak self] message, peer in self?.receive(message, from: peer) }
@@ -248,6 +320,7 @@ final class ParticipantService: ObservableObject {
         formerHosts.removeAll()
         resetRound()
         resetEntry()
+        cancelAnnouncement()
     }
 
     func publishNickname() {
@@ -257,35 +330,38 @@ final class ParticipantService: ObservableObject {
     func startManually() {
         guard canStart else { return }
         // 同時押しの調停: まず開始の予告を送り、Rules.startAnnouncementWait だけ待つ（§5.1 と同じくIDの小さい端末を親機にする）。
+        // 押した時点の参加者を保持し、待つ間につながった端末は入れない。
+        perform(choice.hear(id))
+        guard choice.isOwnCandidate else { return }
         isAnnouncingStart = true
-        announcedAt = ProcessInfo.processInfo.systemUptime
-        manualCandidates = manualPeers
-        for peer in manualCandidates {
+        announcedAt = uptime
+        announcedCandidates = manualPeers
+        for peer in announcedCandidates {
             send(PeerMessage(sessionID: PeerMessage.lobbyID, body: .startAnnounce(candidate: id)), to: peer.id)
         }
         log("開始の予告を送信")
     }
 
+    // 予告の待ちが終わっても自分が候補なら lineup を送り、Rules.manualAckWindow だけ lineupAck を待つ。
     private func finishAnnouncement(at uptime: TimeInterval) {
         guard isAnnouncingStart, let announcedAt, uptime - announcedAt >= Rules.startAnnouncementWait else { return }
-        let candidates = manualCandidates
+        let candidates = announcedCandidates
         cancelAnnouncement()
-        guard sessionID == nil, manualHost == nil else { return }
-        beginAsHost(with: candidates)
+        guard sessionID == nil, choice.isOwnCandidate else { return }
+        openHosting(session: UUID().uuidString, candidates: candidates, occurrence: nil)
     }
 
     private func cancelAnnouncement() {
         isAnnouncingStart = false
         announcedAt = nil
-        manualCandidates = []
+        announcedCandidates = []
     }
 
-    private func beginAsHost(with candidates: [PeerMessage.Hello],
-                             occurrence: Schedule.Occurrence? = nil, now: Date = Date()) {
+    private func beginAsHost(with candidates: [PeerMessage.Hello], startingXP: [PlayerID: Int], session: String,
+                             occurrence: Schedule.Occurrence?, now: Date) {
         guard sessionID == nil, !name.isEmpty,
-              (Rules.minimumPlayers...Rules.maximumPlayers).contains(candidates.count + 1),
-              occurrence != nil || candidates.allSatisfy({ peers[$0.id] != nil }) else {
-            onNotice?(.startFailed("開始できる参加者がそろっていません"), PeerMessage.lobbyID)
+              (Rules.minimumPlayers...Rules.maximumPlayers).contains(candidates.count + 1) else {
+            failHosting("開始できる参加者がそろっていません", occurrence: occurrence)
             return
         }
         let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: profile, priorCompletions: [:])]
@@ -294,12 +370,10 @@ final class ParticipantService: ObservableObject {
             // F9 のサンプル1項目はデモ台本の完成に使う。
             Participant(id: $0.id, nickname: $0.nickname,
                         profile: demo && occurrence == nil ? ["趣味": "音楽"] : $0.profile,
-                        startingXP: $0.id == id ? xp : max(0, $0.startingXP))
+                        startingXP: $0.id == id ? xp : startingXP[$0.id] ?? 0)
         }
         do {
             let seconds = Int(ceil(max(0, occurrence?.startAt.timeIntervalSince(now) ?? 0)))
-            let session = occurrence.map { QuestFlow.roundID(slot: QuestFlow.slotID($0.startAt), host: id) }
-                ?? UUID().uuidString
             let service = try CoordinatorService(host: id, participants: participants, demo: demo && occurrence == nil,
                                                  sessionID: session, slot: occurrence?.slot,
                                                  startedAt: now.addingTimeInterval(TimeInterval(seconds)),
@@ -313,10 +387,15 @@ final class ParticipantService: ObservableObject {
             }
             service.start(secondsUntilStart: seconds, uptime: uptime)
         } catch GameEngine.SetupError.invalidDemoLineup(let problem) {
-            onNotice?(.startFailed(problem.message), PeerMessage.lobbyID)
+            failHosting(problem.message, occurrence: occurrence)
         } catch {
             log("開始できません（\(error.localizedDescription)）")
+            failHosting("開始できません", occurrence: occurrence)
         }
+    }
+
+    private func failHosting(_ message: String, occurrence: Schedule.Occurrence?) {
+        if let occurrence { cancelRound(QuestFlow.slotID(occurrence.startAt)) } else { failManual(message) }
     }
 
     func leave() {
@@ -330,10 +409,12 @@ final class ParticipantService: ObservableObject {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
         finishAnnouncement(at: uptime)
-        if let announcedAt, manualHost != nil, uptime - announcedAt >= Rules.startReceiptLimit {
-            manualHost = nil
-            cancelAnnouncement()
-            onNotice?(.startFailed("開始の合図が届きませんでした"), PeerMessage.lobbyID)
+        if hosting != nil, hostingOccurrence == nil, uptime - hostingSentAt >= Rules.manualAckWindow {
+            finishHosting(now: Date())
+        }
+        if joined == nil, sessionID == nil, ownSession == nil, let since = manualWaitingSince,
+           uptime - since >= Rules.startReceiptLimit {
+            failManual("開始の合図が届きませんでした")
         }
         settleEntry(at: Date())
         if isWaiting, sessionID != nil {
@@ -376,7 +457,7 @@ final class ParticipantService: ObservableObject {
     }
 
     private func sendHello(to peer: PlayerID) {
-        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) }, profile: profile, priorCompletions: [:], startingXP: xp)
+        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) }, profile: profile, priorCompletions: [:])
         send(PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello)), to: peer)
     }
 
@@ -423,10 +504,6 @@ final class ParticipantService: ObservableObject {
             let isNew = peers[sender] == nil
             peerSessions[sender] = message.sessionID
             peers[sender] = hello
-            if let joined, message.sessionID == PeerMessage.lobbyID,
-               hello.joinedSlot != QuestFlow.slotID(joined.startAt) {
-                lineupAcks.remove(sender)
-            }
             if isNew {
                 log("\(hello.nickname.isEmpty ? "名前未設定の端末" : hello.nickname) が接続")
                 if sender == host {
@@ -452,38 +529,41 @@ final class ParticipantService: ObservableObject {
         guard sender == id || peers[sender] != nil else { return }
         switch message.body {
         case let .startAnnounce(candidate):
+            // 予告を聞いた端末は、自分が知るいちばん小さいIDの候補だけを待つ。
             guard candidate == sender, message.sessionID == PeerMessage.lobbyID,
-                  sessionID == nil, joined == nil else { return }
-            if isAnnouncingStart || manualHost != nil {
-                let preferred = manualHost ?? id
-                if HostElection.isPreferred(sender, over: preferred) {
-                    let since = announcedAt ?? uptime
-                    cancelAnnouncement()
-                    manualHost = sender
-                    announcedAt = since
-                }
-            }
+                  sessionID == nil, ownSession == nil, joined == nil else { return }
+            hear(sender)
             return
         case let .lineup(lineup):
             receiveLineup(lineup, session: message.sessionID, from: sender)
             return
-        case .lineupAck:
-            if let joined, lineupHost == id, lineupSent,
-               message.sessionID == QuestFlow.roundID(slot: QuestFlow.slotID(joined.startAt), host: id),
-               QuestFlow.acceptsAck(now: Date(), deadline: joined.deadlineAt),
-               lineupCandidates.contains(where: { $0.id == sender }) { lineupAcks.insert(sender) }
+        case let .lineupAck(startingXP):
+            guard var hosting, hosting.session == message.sessionID else { return }
+            if let occurrence = hostingOccurrence,
+               !QuestFlow.acceptsAck(now: Date(), deadline: occurrence.deadlineAt) { return }
+            hosting.acknowledge(sender, startingXP: startingXP)
+            self.hosting = hosting
+            return
+        case .lineupWithdraw:
+            if var hosting, hosting.session == message.sessionID {
+                hosting.withdraw(sender)
+                self.hosting = hosting
+            } else {
+                hostedRounds[message.sessionID]?.withdraw(sender, at: Date(), uptime: uptime)
+            }
             return
         case let .lineupCancelled(preferred):
-            if let joined, lineupHost == sender, HostElection.isPreferred(preferred, over: sender),
-               message.sessionID == QuestFlow.roundID(slot: QuestFlow.slotID(joined.startAt), host: sender) {
-                lineupHost = preferred
-            }
+            guard sessionID == nil, ownSession == nil else { return }
+            let wasOwn = choice.isOwnCandidate
+            perform(choice.receiveCancel(from: sender, preferred: preferred))
+            afterChoiceChange(wasOwn: wasOwn)
             return
         case .lineupExcluded:
-            if let joined, lineupHost == sender, sessionID == nil,
-               message.sessionID == QuestFlow.roundID(slot: QuestFlow.slotID(joined.startAt), host: sender) {
-                cancelRound(QuestFlow.slotID(joined.startAt))
-            }
+            guard sessionID == nil, ownSession == nil,
+                  choice.acknowledged == .init(host: sender, session: message.sessionID) || choice.waitingFor == sender
+            else { return }
+            if let joined { cancelRound(QuestFlow.slotID(joined.startAt)) }
+            else { failManual("開始の一覧に入れませんでした") }
             return
         case let .start(start):
             receiveStart(start, session: message.sessionID, from: sender)
@@ -521,26 +601,38 @@ final class ParticipantService: ObservableObject {
     }
 
     private func receiveStart(_ start: PeerMessage.Start, session: String, from sender: PlayerID) {
-        guard sessionID == nil, session != PeerMessage.lobbyID, formerHosts[session] == nil else { return }
-        if let joined {
-            let slot = QuestFlow.slotID(joined.startAt)
-            guard (sender == id ? lineupHost == id : acknowledgedHost == sender && lineupHost == sender),
-                  session == QuestFlow.roundID(slot: slot, host: sender),
-                  !QuestFlow.cancelled(now: Date(), deadline: joined.deadlineAt, committed: false) else { return }
-            if !start.participants.contains(where: { $0.id == id }) { cancelRound(slot); return }
-        } else {
-            guard canAcceptManual(), UUID(uuidString: session) != nil, start.secondsUntilStart == 0,
-                  QuestFlow.acceptsManualStart(from: sender, yieldedTo: manualHost,
-                                               announcingAs: isAnnouncingStart ? id : nil,
-                                               committed: false) else { return }
-        }
+        guard session != PeerMessage.lobbyID, session != sessionID, formerHosts[session] == nil else { return }
         let ids = Set(start.participants.map(\.id))
+        guard ids.contains(id) else {
+            // 待っていた親機の一覧に自分が載っていない。
+            guard sessionID == nil, ownSession == nil,
+                  choice.acknowledged == .init(host: sender, session: session) || choice.waitingFor == sender else { return }
+            if let joined { cancelRound(QuestFlow.slotID(joined.startAt)) }
+            else { failManual("開始の一覧に入れませんでした") }
+            return
+        }
         guard ids.count == start.participants.count,
               (Rules.minimumPlayers...Rules.maximumPlayers).contains(ids.count),
-              ids.contains(id), ids.contains(sender), start.secondsUntilStart >= 0,
+              ids.contains(sender), start.secondsUntilStart >= 0,
               start.secondsUntilStart <= Int(Rules.entryLeadTime),
+              start.elapsed >= 0, start.elapsed < start.duration,
               start.duration == Rules.realtime.duration, Rules.floors.contains(start.floor) else { return }
-        manualHost = nil
+        if sender == id {
+            guard sessionID == nil, session == ownSession else { return }
+        } else {
+            // lineupAck を返した親機からの start だけを受け取る。受け取れない start に自分が載っていれば取り消しを返す。
+            var acceptable = sessionID == nil && ownSession == nil
+            if let joined {
+                acceptable = acceptable && session == QuestFlow.roundID(slot: QuestFlow.slotID(joined.startAt), host: sender)
+                    && !QuestFlow.cancelled(now: Date(), deadline: joined.deadlineAt, committed: false)
+            } else {
+                acceptable = acceptable && canAcceptManual() && UUID(uuidString: session) != nil
+            }
+            let decision = acceptable ? choice.receiveStart(host: sender, session: session)
+                : (accepted: false, actions: [LineupChoice.Action.withdraw(.init(host: sender, session: session))])
+            perform(decision.actions)
+            guard decision.accepted else { return }
+        }
         cancelAnnouncement()
         sessionID = session
         host = sender
@@ -556,14 +648,16 @@ final class ParticipantService: ObservableObject {
         floor = start.floor
         remainingPlayers = ids.count
         points = 0
+        receivedBreakdown = PointBreakdown()
         result = nil
-        startsAt = uptime + TimeInterval(start.secondsUntilStart)
+        // 送り直しの start は、親機の時計での経過秒数を引いて合わせる。
+        startsAt = uptime + TimeInterval(start.secondsUntilStart) - start.elapsed
         endsAt = startsAt + start.duration
         waitingSeconds = start.secondsUntilStart
         waitingCount = ids.count
-        isWaiting = start.secondsUntilStart > 0
+        isWaiting = startsAt > uptime
         roundReady = false
-        secondsLeft = Int(start.duration)
+        secondsLeft = Int(ceil(max(0, endsAt - uptime)))
         if !isWaiting { beginPlaying() }
         publishNickname()
         onNotice?(.start(start), session)
@@ -595,6 +689,7 @@ final class ParticipantService: ObservableObject {
             }
             lives = value.lives
             points = value.points
+            QuestFlow.accumulate(&receivedBreakdown, outcome: value.outcome, pointsAdded: value.pointsAdded)
             log("touchResolved #\(value.judgmentID) \(describe(value.outcome))（+\(value.pointsAdded)点）")
             if case .completed = value.outcome { stopPlaying() }
         case let .touchRejected(id, reason):
@@ -612,6 +707,7 @@ final class ParticipantService: ObservableObject {
             log("touchRejected #\(id) \(detail)")
         case let .playerEnded(reason, added, total):
             points = total
+            receivedBreakdown.base += added
             stopPlaying()
             log("playerEnded \(reason.rawValue)（+\(added)点）")
         case .timeUp:
@@ -636,6 +732,11 @@ final class ParticipantService: ObservableObject {
                     for peer in activeMembers where peers[peer] != nil { ranging.connect(peer) }
                 }
             }
+        case let .clock(untilStart, untilEnd):
+            // 親機の残り秒数に表示を合わせる（配送の遅れで端末ごとにずれないように）。
+            startsAt = uptime + untilStart
+            if endsAt > 0 { endsAt = uptime + untilEnd }
+            if isWaiting { waitingSeconds = Int(ceil(untilStart)) }
         case let .remainingPlayers(count):
             remainingPlayers = count
             log("残り \(count)人")

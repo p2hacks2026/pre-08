@@ -36,6 +36,8 @@ final class QuestController: ObservableObject, QuestControlling {
     private var records: [String: InMemoryResultSink.Entry] = [:]
     private var activeSession: String?
     private var ending: FinishReason?
+    // ending が親機と60秒つながらずに決めた仮の時間切れなら true。S07 を閉じる前なら親機の確定で置き換える。
+    private var endingIsProvisional = false
     private var noticeUntil: TimeInterval?
     private var resultRequested = false
     private var didAnnounceStart = false
@@ -146,6 +148,7 @@ final class QuestController: ObservableObject, QuestControlling {
             service.abandonRound()
             activeSession = nil
             ending = nil
+            endingIsProvisional = false
             noticeUntil = nil
             resultRequested = false
             didAnnounceStart = false
@@ -232,7 +235,11 @@ final class QuestController: ObservableObject, QuestControlling {
             let demo = records[session]?.result.isDemo ?? (session == activeSession && service.roundIsDemo)
             record(value, session: session, demo: demo, provisional: false)
             if value.reason == .cancelled { state = .cancelled(award: value.total) }
-            else if activeSession == session, resultRequested { showResult() }
+            else if activeSession == session {
+                // 仮の時間切れのまま S07 を出していれば、親機が確定した終わり方に置き換える（§6.2）。
+                if endingIsProvisional { acceptEnding(value.reason) }
+                if resultRequested { showResult() }
+            }
         default:
             guard activeSession == session else { return }
             switch body {
@@ -263,9 +270,11 @@ final class QuestController: ObservableObject, QuestControlling {
     private func acceptEnding(_ reason: FinishReason, outcome: TouchOutcome? = nil) {
         let showingOutcome: Bool
         if case .outcome = state { showingOutcome = true } else { showingOutcome = false }
-        let action = QuestFlow.ending(reason, current: ending, showingOutcome: showingOutcome)
+        let action = QuestFlow.ending(reason, current: ending, currentIsProvisional: endingIsProvisional,
+                                      showingOutcome: showingOutcome)
         if case .ignore = action { return }
         ending = reason
+        endingIsProvisional = false
         switch action {
         case .completion:
             if let outcome { state = .outcome(outcome) }
@@ -298,20 +307,17 @@ final class QuestController: ObservableObject, QuestControlling {
         records[session] = .init(result: result, provisional: provisional)
         sink.record(result: result, provisional: provisional)
         if demo { demoXP = value.xpAfter }
+        // 自分の開始XPは次の回の lineupAck で親機にだけ送る（hello では配らない）。
         service.xp = records.values.filter { !$0.result.isDemo }.reduce(baseXP) {
             Scoring.xp(after: $1.result.value.breakdown, startingXP: $0)
         }
-        service.publishNickname()
     }
 
     private func provisionalResult(session: String) {
         let reason = ending ?? .ended(.timeUp)
-        // 仕様外: 仮の内訳は確認できた手元の合計を基本点にまとめ、未知の役は空欄にする。
-        var breakdown = PointBreakdown(base: service.points)
-        if ending == nil { breakdown.base += Rules.realtime.ending }
-        if service.timeBonus, ending == nil || ending == .completed {
-            breakdown = Scoring.finalized(breakdown, kind: .realtime, slot: Rules.slots.first)
-        }
+        // 仮の内訳は、受け取った touchResolved と playerEnded の点を種類ごとに足したもの。未知の役は空欄にする。
+        let breakdown = QuestFlow.provisionalBreakdown(received: service.receivedBreakdown, ended: ending != nil,
+                                                       timeBonus: service.timeBonus)
         let before = service.startingXP
         let after = Scoring.xp(after: breakdown, startingXP: before)
         record(.init(role: service.isQuestion ? .question : nil, reason: reason,
@@ -320,7 +326,9 @@ final class QuestController: ObservableObject, QuestControlling {
                      levelBefore: Scoring.level(for: before), levelAfter: Scoring.level(for: after)),
                session: session, demo: service.roundIsDemo, provisional: true)
         service.pauseForProvisionalResult()
-        if ending == nil { acceptEnding(reason) }
-        else if resultRequested { showResult() }
+        if ending == nil {
+            acceptEnding(reason)
+            endingIsProvisional = true
+        } else if resultRequested { showResult() }
     }
 }
