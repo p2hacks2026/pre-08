@@ -49,7 +49,18 @@ GameEngine の1回目のコード（ブランチ `feature/game-engine`）が、M
 
 ## 2回目
 
-iPhone 2台で手動開始し、触れ合いの判定と本人のリザルトが両方に届くことを確かめる。
+iPhone 2台で手動開始し、触れ合いの判定と本人のリザルトが両方に届くことを確かめる。使用するブランチは **`feature/peer-link`**。
+
+### 準備（ブランチの切り替え）
+
+1. Xcode を閉じ、1回目の試験用の変更が残っていないか確認する。未コミットの変更がある場合は、必要な変更を消さずに担当者に確認する。
+2. GitHub Desktop でリポジトリ `pre-08` を選び、「Fetch origin」→「Current Branch」→ `feature/peer-link` の順に操作する。「Pull origin」が表示されたら取り込む。ターミナルの場合は `pre-08` のフォルダで次を実行する。
+   ```
+   git fetch origin
+   git switch feature/peer-link
+   git pull --ff-only origin feature/peer-link
+   ```
+3. `git branch --show-current` で `feature/peer-link` と表示されることを確認する。`Akikomaru/Debug/DebugQuestView.swift` が存在することも確認する。1回目の `feature/game-engine` にはこのファイルがない。見つからない場合はブランチと取得状況を確認し、新しくファイルを作成しない。
 
 ### Xcode の設定
 
@@ -63,7 +74,7 @@ iPhone 2台で手動開始し、触れ合いの判定と本人のリザルトが
    | `NSNearbyInteractionUsageDescription` | String | クエスト中に近くの参加者との距離を測るために使います。 |
 
    Xcode がキーを表示名に置き換える場合は、表を右クリックして **Show Raw Keys/Values** で確認する。設定は Xcode 上で行い、プロジェクトファイルをテキストエディタで編集しない。
-3. Debug ビルドで、`Akikomaru/AkikomaruApp.swift` の `WindowGroup` 内にある `ContentView()` を試験中だけ `DebugQuestView()` に置き換える。確認後に戻す。試験用の切り替えと Info の設定は Mac の試験用コピーで行う。
+3. Debug ビルドで、`Akikomaru/AkikomaruApp.swift` の `WindowGroup` 内にある `ContentView()` を試験中だけ `DebugQuestView()` に置き換える。`DebugQuestView` の定義は `Akikomaru/Debug/DebugQuestView.swift` にある。変更するのは `AkikomaruApp.swift` の呼び出し部分であり、`DebugQuestView.swift` を書き換える必要はない。確認後に元の `ContentView()` に戻す。試験用の切り替えと Info の設定は Mac の試験用コピーで行い、コミット・Push しない。
 4. リポジトリのディレクトリで `swift test` を実行する。Xcode で Cmd+B を押してビルドし、距離計測対応の iPhone 2台に同じ Debug ビルドを入れる。両方で Wi-Fi と Bluetooth をオンにし、アプリのローカルネットワークと距離計測の許可に同意する。
 
 ### 2台での確認
@@ -97,7 +108,7 @@ iPhone 3台で、リアルタイムクエストの参加から結果までを試
 
 ### 準備
 
-1. 2回目の「Xcode の設定」をそのまま使う（Info の3項目、`ContentView()` を試験中だけ `DebugQuestView()` に置き換える）。
+1. 2回目の試験用の変更を元に戻してから、同じブランチ切り替え手順で `feature/quest-flow` に切り替え、最新の内容を取得する（`feature/peer-link` ではない）。そのうえで2回目の「Xcode の設定」を使う（Info の3項目、`ContentView()` を試験中だけ `DebugQuestView()` に置き換える）。
 2. リポジトリのディレクトリで `swift test` を実行し、`QuestFlowTests` を含めて通ることを確かめる。Xcode で Cmd+B を押してビルドし、3台に同じ Debug ビルドを入れる。
 3. 3台とも「設定 → 一般 → 日付と時刻」の「自動設定」をオンにする（試験用の開催枠は端末の時計で決まるため）。Wi-Fi と Bluetooth をオンにし、許可に同意する。
 4. アプリを開いたら、異なるニックネームを入力して「名前を設定」を押す。「通信」の欄に、ほかの2台の名前が出るまで待つ。「自端末」に出るIDを3台分メモしておく（IDの小さい端末が親機になる）。
@@ -144,3 +155,4 @@ iPhone 3台で、リアルタイムクエストの参加から結果までを試
 | 2026-12-07 | 1回目の手順を作成 | GameEngine の最初のコードを Mac でビルド・テストするため |
 | 2026-12-07 | 2回目の手順を追加 | iPhone 2台で手動開始から結果配信までを確かめるため |
 | 2026-12-07 | 3回目の手順を追加 | iPhone 3台でリアルタイムクエストの参加から結果までを確かめるため |
+| 2026-12-07 | 2・3回目のブランチ切り替えと試験用画面の場所を明記 | 1回目のブランチでは DebugQuestView が見つからないため |
