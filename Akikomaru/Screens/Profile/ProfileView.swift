@@ -161,7 +161,7 @@ struct AchievementsView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(SampleData.rewards.enumerated()), id: \.element.id) { i, r in
                         HStack(spacing: 12) {
-                            Image(systemName: r.owned ? "crown.fill" : "crown")
+                            Image(systemName: "crown")
                                 .foregroundColor(r.owned ? Theme.sun2 : Theme.faint)
                                 .frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {

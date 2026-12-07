@@ -99,7 +99,7 @@ struct ResultView: View {
 
     private var levelUpCard: some View {
         HStack(spacing: 16) {
-            Image(systemName: "arrow.up.circle.fill")
+            Image(systemName: "arrow.up.circle")
                 .font(.system(size: 28))
                 .foregroundColor(.white)
                 .frame(width: 56, height: 56)

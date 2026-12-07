@@ -44,7 +44,7 @@ struct DemoSettingsView: View {
                 SectionHeader(title: "手動開始").padding(.top, 32)
                 Text("時刻を待たずに、いまつながっている参加者で始めます。2人以上が必要です（1分前の締切は使いません）。")
                     .font(.system(size: 13)).foregroundColor(Theme.sub).lineSpacing(3)
-                PrimaryButton(title: "手動で開始する", systemImage: "play.fill") {
+                PrimaryButton(title: "手動で開始する", systemImage: "play") {
                     quest.startManually()
                 }
                 .padding(.top, 12)

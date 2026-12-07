@@ -55,6 +55,8 @@
 | `SearchInfo` | `questionPoints` をタプルから `QuestionPoints` 構造体に。`maxLives` を追加 | 状態を `Equatable` にしてアニメーションに使うため。ハートの数を出すため |
 | `PartnerSummary` | `id`、`level`、`commonItems`（一致した項目）を持つ形にした | リザルトとプロフィールで共通点を出すため |
 | `ResultInfo` | `isProvisional`（仮の結果）を追加 | §5.8 の「仮」を出すため |
+| `OutcomeInfo.completed` | `role`（自分の役）を追加 | 完成の演出を役ごとに変えるため（丸の人は棒が近づく、棒の人は丸が近づいて回る）。完成した時点で本人は終わるので、役を見せてよい前提 |
+| `OutcomeInfo.sameMark` | `livesLeft` を `Int?` に | デモで「同じ記号同士で失敗しても何回でも探せる」（nil ならライフを減らさない）を出すため。失敗画面では本人の記号（丸か棒か）を出さない |
 | `QuestController` | `nickname`、`isDemoMode` を追加 | ホームのあいさつとデモ中の表示のため |
 | `dismissResult()` | S03（中止）と参加の失敗を閉じるときにも使う | §6.1 に閉じるメソッドがなかったため |
 | S04、S08 | 閉じるメソッドはなく、処理側が次の状態へ進める前提 | §6.1 に操作がないため |

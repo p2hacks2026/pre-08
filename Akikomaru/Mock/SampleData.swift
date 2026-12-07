@@ -249,11 +249,11 @@ enum SampleData {
 
     static let achievements: [Achievement] = [
         Achievement(id: "a1", title: "はじめの一歩", desc: "初めて「！」を完成させた", icon: "figure.walk", unlocked: true),
-        Achievement(id: "a2", title: "つながり10人", desc: "10人と触れ合った", icon: "person.3.fill", unlocked: true),
-        Achievement(id: "a3", title: "早起き", desc: "9:10の回に参加した", icon: "sunrise.fill", unlocked: true),
-        Achievement(id: "a4", title: "なぞの人", desc: "「？」で50点貯めた", icon: "questionmark.circle.fill", unlocked: false, progress: "20/50"),
+        Achievement(id: "a2", title: "つながり10人", desc: "10人と触れ合った", icon: "person.3", unlocked: true),
+        Achievement(id: "a3", title: "早起き", desc: "9:10の回に参加した", icon: "sunrise", unlocked: true),
+        Achievement(id: "a4", title: "なぞの人", desc: "「？」で50点貯めた", icon: "questionmark.circle", unlocked: false, progress: "20/50"),
         Achievement(id: "a5", title: "再会", desc: "同じ相手と3回完成させた", icon: "arrow.triangle.2.circlepath", unlocked: false, progress: "2/3"),
-        Achievement(id: "a6", title: "TOP3入り", desc: "週のランキングで3位以内", icon: "trophy.fill", unlocked: false, progress: "4位"),
+        Achievement(id: "a6", title: "TOP3入り", desc: "週のランキングで3位以内", icon: "trophy", unlocked: false, progress: "4位"),
     ]
 
     struct Reward: Identifiable {

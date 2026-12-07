@@ -24,7 +24,7 @@ struct WaitingView: View {
             .animation(.easeOut(duration: 0.3), value: secondsLeft)
 
             HStack(spacing: 8) {
-                Image(systemName: "person.2.fill")
+                Image(systemName: "person.2")
                 Text("参加 \(participantCount)人").font(.num(16, weight: .semibold))
             }
             .foregroundColor(.white)
@@ -50,7 +50,7 @@ struct CancelledView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image(systemName: "moon.zzz.fill")
+            Image(systemName: "moon.zzz")
                 .font(.system(size: 44))
                 .foregroundColor(.white)
                 .frame(width: 96, height: 96)

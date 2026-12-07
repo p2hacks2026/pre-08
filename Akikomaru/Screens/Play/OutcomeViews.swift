@@ -8,7 +8,7 @@ struct JudgingView: View {
             ZStack {
                 Circle().fill(Color.white.opacity(0.15)).frame(width: 160, height: 160)
                 Image(systemName: "iphone.radiowaves.left.and.right")
-                    .font(.system(size: 56, weight: .semibold))
+                    .font(.system(size: 56, weight: .light))
                     .foregroundColor(.white)
             }
             .popIn()
@@ -48,18 +48,21 @@ struct OutcomeView: View {
     private var buttonTitle: String {
         switch outcome {
         case .completed: return "リザルトへ"
-        case .sameMark(let l), .touchedQuestion(let l): return l == 0 ? "つぎへ" : "探すのにもどる"
+        case .sameMark(let l): return l == 0 ? "つぎへ" : (l == nil ? "もう一度探す" : "探すのにもどる")
+        case .touchedQuestion(let l): return l == 0 ? "つぎへ" : "探すのにもどる"
         default: return "探すのにもどる"
         }
     }
 
     @ViewBuilder private var content: some View {
         switch outcome {
-        case let .completed(base, common, reunion):
+        case let .completed(role, base, common, reunion):
+            let delay = CompletionCelebration.duration(for: role)
             VStack(spacing: 0) {
-                BangMark(size: 160).popIn()
+                CompletionCelebration(role: role, size: 160)
                 PlayHeadline(title: "「！」完成！", message: "棒と丸がそろいました")
                     .padding(.top, 16)
+                    .popIn(delay: delay - 0.1)
                 VStack(spacing: 0) {
                     pointRow("完成", base)
                     if common > 0 {
@@ -74,15 +77,20 @@ struct OutcomeView: View {
                 .padding(.horizontal, 20)
                 .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white))
                 .padding(.top, 32)
-                .popIn(delay: 0.3)
+                .popIn(delay: delay + 0.2)
             }
 
         case .sameMark(let livesLeft):
+            // 本人の記号は出さない（何回でも探し直せるので、ここで分かると意味がなくなる）
             VStack(spacing: 0) {
-                symbol("xmark", tile: .sun)
-                PlayHeadline(title: "同じマークでした", message: "2人ともライフが1減りました")
-                    .padding(.top, 24)
-                livesBox(livesLeft).padding(.top, 32)
+                MismatchBump(size: 160)
+                PlayHeadline(title: "同じ記号同士でした",
+                             message: livesLeft == nil ? "「！」にはなりませんでした。\n何回でも探せるよ。ほかの人を探そう" : "「！」にはなりませんでした。\n2人ともライフが1減りました")
+                    .padding(.top, 16)
+                    .popIn(delay: MismatchBump.duration - 0.2)
+                if let livesLeft {
+                    livesBox(livesLeft).padding(.top, 32)
+                }
             }
 
         case .touchedQuestion(let livesLeft):
@@ -128,7 +136,7 @@ struct OutcomeView: View {
 
     private func symbol(_ name: String, tile: Tile) -> some View {
         Image(systemName: name)
-            .font(.system(size: 48, weight: .bold))
+            .font(.system(size: 48, weight: .regular))
             .foregroundColor(.white)
             .frame(width: 120, height: 120)
             .background(Circle().fill(tile.gradient))
@@ -187,7 +195,7 @@ struct EndedView: View {
         VStack(spacing: 24) {
             Spacer()
             Image(systemName: icon)
-                .font(.system(size: 48, weight: .bold))
+                .font(.system(size: 48, weight: .regular))
                 .foregroundColor(.white)
                 .frame(width: 120, height: 120)
                 .background(Circle().fill(tile.gradient))
@@ -223,9 +231,9 @@ struct EndedView: View {
 
     private var icon: String {
         switch reason {
-        case .livesOut: return "heart.slash.fill"
+        case .livesOut: return "heart.slash"
         case .timeUp: return "timer"
-        case .lastOne: return "person.fill.checkmark"
+        case .lastOne: return "person.crop.circle.badge.checkmark"
         case .left: return "rectangle.portrait.and.arrow.right"
         }
     }

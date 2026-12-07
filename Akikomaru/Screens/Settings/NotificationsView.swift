@@ -97,7 +97,7 @@ struct NotificationsView: View {
 
     private var notice: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "info.circle.fill").foregroundColor(Theme.accent)
+            Image(systemName: "info.circle").foregroundColor(Theme.accent)
             Text("この画面は構想です。設定しても、通知や予約は行われません。")
                 .font(.system(size: 13)).foregroundColor(Theme.ink)
         }

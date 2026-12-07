@@ -12,6 +12,8 @@ final class MockQuestController: QuestController {
         case shinnosuke = "デモ: しんのすけ（丸）"
         case minori = "デモ: みのり（棒）"
         case question = "デモ: 3人目（「？」）"
+        case sameDot = "デモ: 同じ記号で失敗 → 完成（丸の人）"
+        case sameBar = "デモ: 同じ記号で失敗 → 完成（棒の人）"
         case livesOut = "ライフ0で終わる"
         case timeUp = "時間切れ"
         case cancelled = "締切で中止"
@@ -176,8 +178,8 @@ final class MockQuestController: QuestController {
 
     private var role: Role {
         switch scenario {
-        case .minori, .livesOut, .timeUp, .cancelled, .joinFailed: return .bar
-        case .shinnosuke: return .dot
+        case .minori, .livesOut, .timeUp, .cancelled, .joinFailed, .sameBar: return .bar
+        case .shinnosuke, .sameDot: return .dot
         case .question: return .question
         }
     }
@@ -212,6 +214,10 @@ final class MockQuestController: QuestController {
         if role == .question {
             lives = nil
             questionPoints = QuestionPoints(gained: 0, cap: 50)
+        } else if scenario == .sameDot || scenario == .sameBar {
+            // デモ: 失敗しても何回でも探せる（ライフを使わない）
+            lives = nil
+            questionPoints = nil
         } else {
             lives = 3
             questionPoints = nil
@@ -229,12 +235,12 @@ final class MockQuestController: QuestController {
                 .wait(3), .proximity(.near), .wait(3), .proximity(.veryNear), .wait(2),
                 .touch(.touchedQuestion(livesLeft: 2), lives: 2, questionPoints: nil, end: nil),
                 .wait(2), .proximity(.none), .wait(3), .proximity(.near), .wait(3), .proximity(.veryNear), .wait(2),
-                .touch(.completed(base: 10, commonBonus: 5, reunionBonus: 0), lives: 2, questionPoints: nil, end: nil),
+                .touch(.completed(role: .dot, base: 10, commonBonus: 5, reunionBonus: 0), lives: 2, questionPoints: nil, end: nil),
             ]
         case .minori:
             return [
                 .wait(3), .proximity(.near), .wait(4), .proximity(.veryNear), .wait(2),
-                .touch(.completed(base: 10, commonBonus: 5, reunionBonus: 0), lives: 3, questionPoints: nil, end: nil),
+                .touch(.completed(role: .bar, base: 10, commonBonus: 5, reunionBonus: 0), lives: 3, questionPoints: nil, end: nil),
             ]
         case .question:
             return [
@@ -254,6 +260,15 @@ final class MockQuestController: QuestController {
                 .touch(.sameMark(livesLeft: 1), lives: 1, questionPoints: nil, end: nil),
                 .wait(3), .proximity(.veryNear), .wait(2),
                 .touch(.touchedQuestion(livesLeft: 0), lives: 0, questionPoints: nil, end: .livesOut),
+            ]
+        case .sameDot, .sameBar:
+            let mark: Role = scenario == .sameDot ? .dot : .bar
+            let fail = Step.touch(.sameMark(livesLeft: nil), lives: nil, questionPoints: nil, end: nil)
+            return [
+                .wait(3), .proximity(.near), .wait(2), .proximity(.veryNear), .wait(2), fail,
+                .wait(2), .proximity(.none), .wait(3), .proximity(.near), .wait(2), .proximity(.veryNear), .wait(2), fail,
+                .wait(2), .proximity(.none), .wait(3), .proximity(.near), .wait(3), .proximity(.veryNear), .wait(2),
+                .touch(.completed(role: mark, base: 10, commonBonus: 0, reunionBonus: 0), lives: nil, questionPoints: nil, end: nil),
             ]
         case .timeUp:
             return [.wait(4), .proximity(.near), .wait(6), .proximity(.none)]
@@ -324,6 +339,11 @@ final class MockQuestController: QuestController {
                               breakdown: PointBreakdown(base: 5, question: 1, common: 0, reunion: 0, timeBonus: 0),
                               total: 6, levelBefore: before, levelAfter: levelFor(xp + 6),
                               partners: [SampleData.minori, SampleData.third], isProvisional: false)
+        case .sameDot, .sameBar:
+            return ResultInfo(role: role, reason: reason,
+                              breakdown: PointBreakdown(base: 10, question: 0, common: 0, reunion: 0, timeBonus: 0),
+                              total: 10, levelBefore: before, levelAfter: levelFor(xp + 10),
+                              partners: [scenario == .sameDot ? SampleData.minori : SampleData.shinnosuke], isProvisional: false)
         case .timeUp, .cancelled, .joinFailed:
             return ResultInfo(role: .bar, reason: reason,
                               breakdown: PointBreakdown(base: 5, question: 0, common: 0, reunion: 0, timeBonus: 0),

@@ -62,9 +62,12 @@ struct SearchInfo: Equatable {
 /// S07 判定結果。
 enum OutcomeInfo: Equatable {
     /// 「！」完成。倍率は終わったときにかけるのでここには入れない
-    case completed(base: Int, commonBonus: Int, reunionBonus: Int)
+    /// 【フロント追加】role: 自分の役（.bar か .dot）。完成の演出を役ごとに変えるため。完成した時点で本人は終わるので、本人に役を見せてよい前提
+    case completed(role: Role, base: Int, commonBonus: Int, reunionBonus: Int)
     /// 失敗（同じマーク同士）
-    case sameMark(livesLeft: Int)
+    /// 【フロント追加】livesLeft が nil のときはライフを減らさない（デモ: 失敗しても何回でも探せる）。
+    /// mark を入れると、丸と丸・棒と棒の演出を出す（デモ用）。nil なら役を出さない演出にする
+    case sameMark(livesLeft: Int?)
     /// 「？」に触れた側（+1点・ライフ−1）
     case touchedQuestion(livesLeft: Int)
     /// 「？」の人の側。上限後は added = 0

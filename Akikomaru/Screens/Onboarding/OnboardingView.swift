@@ -35,9 +35,9 @@ struct OnboardingView: View {
                     .padding(.top, 12)
 
                 VStack(alignment: .leading, spacing: 16) {
-                    feature("person.2.fill", "リアルタイムクエスト", "1日11回。決まった時刻にみんなで参加", .sun)
+                    feature("person.2", "リアルタイムクエスト", "1日11回。決まった時刻にみんなで参加", .sun)
                     feature("iphone.radiowaves.left.and.right", "iPhoneを近づけて判定", "棒と丸がそろうと「！」が完成", .sky)
-                    feature("trophy.fill", "ポイントとレベル", "週のランキングで競おう", .mint)
+                    feature("trophy", "ポイントとレベル", "週のランキングで競おう", .mint)
                 }
                 .padding(.top, 32)
 
@@ -85,7 +85,7 @@ struct OnboardingView: View {
     private func feature(_ icon: String, _ title: String, _ text: String, _ tile: Tile) -> some View {
         HStack(spacing: 16) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 18, weight: .regular))
                 .foregroundColor(.white)
                 .frame(width: 44, height: 44)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tile.gradient))

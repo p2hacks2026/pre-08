@@ -117,7 +117,7 @@ struct SearchingView: View {
 
         return HStack(spacing: 16) {
             Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22, weight: .regular))
                 .foregroundColor(level == 0 ? Theme.sub : .white)
                 .frame(width: 52, height: 52)
                 .background(

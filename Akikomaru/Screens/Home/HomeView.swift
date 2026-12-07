@@ -144,7 +144,7 @@ struct HomeView: View {
                 }
                 Button { rulesOpen = true } label: {
                     Image(systemName: "questionmark")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 18, weight: .regular))
                         .foregroundColor(.white)
                         .frame(width: 48, height: 48)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.2)))
@@ -257,7 +257,7 @@ struct HomeView: View {
     private var hostEntry: some View {
         Button { chrome.switchTab(.host) } label: {
             HStack(spacing: 16) {
-                Image(systemName: "megaphone.fill")
+                Image(systemName: "megaphone")
                     .font(.system(size: 20))
                     .foregroundColor(.white)
                     .frame(width: 48, height: 48)
@@ -278,7 +278,7 @@ struct HomeView: View {
     private var demoEntry: some View {
         Button { chrome.push(.demoSettings) } label: {
             HStack(spacing: 16) {
-                Image(systemName: "play.rectangle.fill")
+                Image(systemName: "play.rectangle")
                     .font(.system(size: 20))
                     .foregroundColor(.white)
                     .frame(width: 48, height: 48)

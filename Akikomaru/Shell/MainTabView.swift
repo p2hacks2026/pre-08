@@ -112,7 +112,7 @@ private struct BottomBar: View {
                     if chrome.tab == t { chrome.switchTab(t) } else { chrome.tab = t }
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: active ? t.icon + ".fill" : t.icon)
+                        Image(systemName: t.icon)
                             .font(.system(size: 20))
                         Text(t.title)
                             .font(.system(size: 11, weight: active ? .semibold : .regular))
