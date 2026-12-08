@@ -5,6 +5,7 @@ import UIKit
 @MainActor
 final class ParticipantService: ObservableObject {
     struct LogEntry: Identifiable {
+        let id = UUID()
         let time = Date()
         let text: String
     }
