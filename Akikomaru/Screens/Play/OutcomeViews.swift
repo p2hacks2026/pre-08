@@ -54,12 +54,29 @@ struct OutcomeView: View {
         }
     }
 
+    private var completionRole: Role? {
+        let role = services.deviceController?.completionRole
+            ?? (services.quest as? MockQuestController)?.completionRole
+        switch role {
+        case .some(.bar), .some(.dot): return role
+        default: return nil
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch outcome {
         case let .completed(base, common, reunion):
-            let delay = 0.3
+            let role = completionRole
+            let delay = role.map { CompletionCelebration.duration(for: $0) } ?? 0.3
             VStack(spacing: 0) {
-                symbol("exclamationmark", tile: .mint)
+                Group {
+                    if let role {
+                        CompletionCelebration(role: role, size: 160)
+                    } else {
+                        symbol("exclamationmark", tile: .mint)
+                    }
+                }
+                .frame(width: 160, height: 160)
                 PlayHeadline(title: "「！」完成！", message: "棒と丸がそろいました")
                     .padding(.top, 16)
                     .popIn(delay: delay - 0.1)
