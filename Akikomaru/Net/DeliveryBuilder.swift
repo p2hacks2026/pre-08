@@ -8,7 +8,7 @@ enum DeliveryBuilder {
 
     static func build(
         sessionID: String, update: GameUpdate, engine: GameEngine, previousRemaining: Int,
-        rejection: PeerMessage.RejectionReason = .inactive
+        rejection: PeerMessage.RejectionReason = .inactive, reportIDs: [PlayerID: UUID] = [:]
     ) -> [Delivery] {
         var deliveries: [Delivery] = []
         var results: [Delivery] = []
@@ -25,14 +25,14 @@ enum DeliveryBuilder {
                     judgmentID: judgmentID, outcome: outcome,
                     pointsAdded: engine.touchPoints(for: outcome), points: engine.touchTotal(for: player),
                     lives: player.lives,
-                    isFinished: player.finishReason != nil
+                    isFinished: player.finishReason != nil, reportID: reportIDs[id]
                 ))))
                 if player.finishReason == .completed, let result = result(for: player) {
                     results.append(delivery(id, .playerResult(result)))
                 }
             case let .touchRejected(id, judgmentID):
                 deliveries.append(delivery(id, .touchRejected(
-                    judgmentID: String(judgmentID), reason: rejection
+                    judgmentID: reportIDs[id]?.uuidString ?? String(judgmentID), reason: rejection
                 )))
             case let .playerEnded(id, reason):
                 guard let player = engine.players[id] else { continue }
@@ -57,7 +57,7 @@ enum DeliveryBuilder {
         return deliveries
     }
 
-    private static func result(for player: PlayerState) -> PeerMessage.Result? {
+    static func result(for player: PlayerState) -> PeerMessage.Result? {
         guard let reason = player.finishReason else { return nil }
         let xpAfter = Scoring.xp(after: player.points, startingXP: player.startingXP)
         return .init(role: player.role, reason: reason, breakdown: player.points,

@@ -111,6 +111,16 @@ public struct GameEngine: Sendable {
         )
     }
 
+    // start で配役した後、最初の入力より前にまとめて適用する（§5.4の10）。
+    mutating func applyStartingDepartures(_ ids: Set<PlayerID>) -> GameUpdate {
+        var notices: [PlayerNotice] = []
+        for participant in lineup where ids.contains(participant.id) {
+            if let notice = end(participant.id, reason: .left) { notices.append(notice) }
+        }
+        closeUnplayable(notices: &notices)
+        return GameUpdate(notices: notices, remainingPlayers: remainingPlayers)
+    }
+
     // 親機は列に入った順に1件ずつ渡す。どの入力にも親機の時計での時刻を付ける（§5.4）。
     @discardableResult
     public mutating func process(_ input: GameInput) -> GameUpdate {
