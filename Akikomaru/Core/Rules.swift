@@ -1,8 +1,8 @@
 import Foundation
 
 public struct Rules: Codable, Equatable, Sendable {
-    // 仕様外: 最初のルール版を 1 とする。
-    public static let rulesVersion = 1
+    // start、本人の結果、招待の形式を版 2 から、lineupAck（開始XP入り）と start の経過秒数を版 3 から使う。
+    public static let rulesVersion = 3
     public static let minimumPlayers = 2
     public static let floors = [1, 3]
     public static let demoStartXP = 25
@@ -14,6 +14,12 @@ public struct Rules: Codable, Equatable, Sendable {
     // ランキングの週は月曜0:00（JST）から。Calendar の曜日番号で 1 = 日曜、2 = 月曜。
     public static let weekStartWeekday = 2
     public static let entryLeadTime: TimeInterval = 60
+    static let lineupAckWindow: TimeInterval = 10
+    static let startReceiptLimit: TimeInterval = 20
+    // 仕様外: 実機試験では共通の Unix 時刻の区切りを使い、別々に起動しても開催枠を共有する。
+    static let debugSlotInterval: TimeInterval = 120
+    // 仕様外: S04 と S08 の表示時間。
+    static let questNoticeDuration: TimeInterval = 2
     public static let disconnectGrace: TimeInterval = 60
     public static let firstLevel = 1
     public static let xpPerPoint = 1
@@ -42,6 +48,19 @@ public struct Rules: Codable, Equatable, Sendable {
     public var touchGrace: TimeInterval = 0.5
     public var judgmentDelay: TimeInterval = 0.5
     public var reportsTimeout: TimeInterval = 2
+    static let rangingTick: TimeInterval = 0.1
+    static let freshDistance: TimeInterval = 0.3
+    static let touchReleaseMargin = 0.10
+    static let rangingRetries = 3
+    static let invitationTimeout: TimeInterval = 10
+    static let reconnectInterval: TimeInterval = 2
+    static let maximumPlayers = 4
+    // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
+    static let startAnnouncementWait: TimeInterval = 1
+    // 仕様外: 手動開始で lineup を送ってから lineupAck を待つ時間。
+    static let manualAckWindow: TimeInterval = 1
+    // 仕様外: 親機が開始までと終わりまでの残り秒数を配る間隔。各端末は表示をこれに合わせる。
+    static let clockSyncInterval: TimeInterval = 5
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }

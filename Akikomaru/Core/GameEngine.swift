@@ -25,6 +25,27 @@ public struct GameEngine: Sendable {
     public var endsAt: Date { startedAt.addingTimeInterval(rules.duration) }
     public var remainingPlayers: Int { players.values.filter { $0.finishReason == nil }.count }
 
+    // 通信用の本人の加点。終了の点と倍率は確定リザルトで別に扱う。
+    func touchPoints(for outcome: TouchOutcome) -> Int {
+        switch outcome {
+        case let .completed(base, common, reunion): return base + common + reunion
+        case .touchedQuestion: return rules.touchingQuestionGain
+        case let .gainedAsQuestion(added, _, _): return added
+        case .sameMark, .alreadyTouched: return 0
+        }
+    }
+
+    func endingPoints(for reason: EndReason) -> Int {
+        reason == .left ? rules.leave : rules.ending
+    }
+
+    func touchTotal(for player: PlayerState) -> Int {
+        if case let .ended(reason)? = player.finishReason {
+            return player.points.beforeMultiplier - endingPoints(for: reason)
+        }
+        return player.points.beforeMultiplier
+    }
+
     public init<R: RandomNumberGenerator>(
         participants: [Participant], kind: SessionKind, startedAt: Date,
         slot: Rules.Slot? = nil, isDemo: Bool = false, fixedFloor: Int? = nil,
@@ -88,6 +109,16 @@ public struct GameEngine: Sendable {
             notices: endings.map { .playerEnded(player: $0.0, reason: $0.1) },
             remainingPlayers: initial.values.filter { $0.finishReason == nil }.count
         )
+    }
+
+    // start で配役した後、最初の入力より前にまとめて適用する（§5.4の10）。
+    mutating func applyStartingDepartures(_ ids: Set<PlayerID>) -> GameUpdate {
+        var notices: [PlayerNotice] = []
+        for participant in lineup where ids.contains(participant.id) {
+            if let notice = end(participant.id, reason: .left) { notices.append(notice) }
+        }
+        closeUnplayable(notices: &notices)
+        return GameUpdate(notices: notices, remainingPlayers: remainingPlayers)
     }
 
     // 親機は列に入った順に1件ずつ渡す。どの入力にも親機の時計での時刻を付ける（§5.4）。
@@ -209,7 +240,7 @@ public struct GameEngine: Sendable {
     private mutating func end(_ id: PlayerID, reason: EndReason) -> PlayerNotice? {
         guard var player = players[id], player.finishReason == nil else { return nil }
         player.finishReason = .ended(reason)
-        player.points.base += reason == .left ? rules.leave : rules.ending
+        player.points.base += endingPoints(for: reason)
         player.points = Scoring.finalized(player.points, kind: kind, slot: slot, isDemo: isDemo)
         players[id] = player
         return .playerEnded(player: id, reason: reason)
