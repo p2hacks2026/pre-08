@@ -7,17 +7,21 @@ public struct ScoreEntry: Codable, Equatable, Sendable {
     public let points: Int
     public let startedAt: Date
     public let isProvisional: Bool
+    // 仕様外: 通常台帳への混入を防ぐ印。既存の得点JSONではこのキーを省略できる。
+    private let demo: Bool?
+    public var isDemo: Bool { demo == true }
 
     public var scoreID: String { "\(sessionID)/\(playerID.uuidString)" }
 
     public init(sessionID: String, playerID: PlayerID, nickname: String, points: Int,
-                startedAt: Date, isProvisional: Bool = false) {
+                startedAt: Date, isProvisional: Bool = false, isDemo: Bool = false) {
         self.sessionID = sessionID
         self.playerID = playerID
         self.nickname = nickname
         self.points = points
         self.startedAt = startedAt
         self.isProvisional = isProvisional
+        self.demo = isDemo ? true : nil
     }
 }
 
