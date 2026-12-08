@@ -389,3 +389,9 @@ crashlytics-build.properties
 .env
 .env.*
 !.env.example
+
+#Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+build/
