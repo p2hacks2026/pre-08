@@ -38,6 +38,11 @@ final class MockQuestController: ObservableObject, QuestControlling {
 
     deinit { stage?.cancel() }
 
+    var completionRole: Role? {
+        guard case .outcome(.completed) = state, let playerID else { return nil }
+        return engine?.players[playerID]?.role
+    }
+
     func selectScript(_ script: Script) {
         self.script = script
     }

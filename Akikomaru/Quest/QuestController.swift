@@ -21,6 +21,7 @@ final class InMemoryResultSink: ResultSink {
 @MainActor
 final class QuestController: ObservableObject, QuestControlling {
     @Published private(set) var state: QuestScreenState = .onboarding
+    @Published private(set) var completionRole: Role?
     let service: ParticipantService
     private let sink: ResultSink
     private let store: StoreResultSink?
@@ -289,6 +290,7 @@ final class QuestController: ObservableObject, QuestControlling {
     private func receive(_ body: PeerMessage.Body, session: String) {
         switch body {
         case .start:
+            if activeSession != session { completionRole = nil }
             activeSession = session
             contacts.removeAll()
             if service.isWaiting {
@@ -306,6 +308,7 @@ final class QuestController: ObservableObject, QuestControlling {
                 }
             }
             else if activeSession == session {
+                rememberCompletionRole(from: value)
                 // 仮の時間切れのまま S07 を出していれば、親機が確定した終わり方に置き換える（§6.2）。
                 if endingIsProvisional { acceptEnding(value.reason) }
                 if resultRequested { showResult() }
@@ -327,6 +330,7 @@ final class QuestController: ObservableObject, QuestControlling {
                 acceptEnding(.ended(reason))
             case let .stateReply(_, _, result):
                 if let result {
+                    rememberCompletionRole(from: result)
                     let outcome: TouchOutcome? = result.reason == .completed
                         ? .completed(base: result.breakdown.base, commonBonus: result.breakdown.commonBonus,
                                      reunionBonus: result.breakdown.reunionBonus) : nil
@@ -336,6 +340,12 @@ final class QuestController: ObservableObject, QuestControlling {
             default: break
             }
         }
+    }
+
+    private func rememberCompletionRole(from result: PeerMessage.Result) {
+        guard result.reason == .completed, let role = result.role,
+              role == .bar || role == .dot, completionRole != role else { return }
+        completionRole = role
     }
 
     private func acceptEnding(_ reason: FinishReason, outcome: TouchOutcome? = nil) {
