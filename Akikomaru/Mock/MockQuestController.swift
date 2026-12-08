@@ -1,4 +1,4 @@
-﻿import Combine
+import Combine
 import Foundation
 
 @MainActor
@@ -14,12 +14,12 @@ final class MockQuestController: ObservableObject, QuestControlling {
     private nonisolated static let screenSeconds = 2
     private static let tickNanoseconds: UInt64 = 1_000_000_000
 
-    private var nickname = ""
+    private(set) var nickname = ""
     private var normalXP = 0
     private var demoXP = 0
     private var joined = false
     private var joinedSlot: Rules.Slot?
-    private var script: Script = .completed
+    @Published private(set) var script: Script = .completed
     private var stage: Task<Void, Never>?
     private var engine: GameEngine?
     private var playerID: PlayerID?
@@ -185,7 +185,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
             names = (1...count).map { "参加者 \($0)" }
         }
         let lineup = names.map {
-            Participant(nickname: $0, profile: ["趣味": "音楽"], startingXP: xp)
+            Participant(nickname: $0, profile: SampleData.profile(for: $0), startingXP: xp)
         }
         var rng = SystemRandomNumberGenerator()
         let game: GameEngine

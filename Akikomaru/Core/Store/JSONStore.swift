@@ -61,6 +61,7 @@ struct StoredData: Codable {
     var history: [HistoryEntry] = []
     var importedScores: [String: ScoreEntry] = [:]
     var flags = FeatureFlags()
+    var sharedSessionIDs: Set<String>?
 
     static func file(in directory: URL) -> JSONStore<StoredData> {
         JSONStore(directory: directory, filename: "store.json")

@@ -19,12 +19,30 @@ public struct DemoStore {
         try file.update(defaultValue: DemoData()) { $0.isEnabled = enabled }
     }
 
+    public func reset() throws {
+        try file.update(defaultValue: DemoData()) { data in
+            let enabled = data.isEnabled
+            data = DemoData()
+            data.isEnabled = enabled
+        }
+    }
+
     public func start(sessionID: String) throws {
         try file.update(defaultValue: DemoData()) { data in
             guard data.isEnabled else { throw StateError.disabled }
             data = DemoData()
             data.isEnabled = true
             data.sessionID = sessionID
+        }
+    }
+
+    func importEntries(_ entries: [ScoreEntry], sessionID: String) throws {
+        try file.update(defaultValue: DemoData()) { data in
+            // 仕様外: 新しいデモを適用したあとに届いた前回分は破棄する。
+            guard data.sessionID == sessionID else { return }
+            for entry in entries where entry.isDemo && entry.sessionID == sessionID {
+                Self.merge(entry, into: &data.scoreEntries)
+            }
         }
     }
 
@@ -38,8 +56,16 @@ public struct DemoStore {
             let entry = try HistoryStore.upsert(session: session, result: result, contacts: contacts,
                                                  in: &data.history, startingXP: Rules.demoStartXP)
             data.totalXP = Scoring.xp(after: entry.result.points, startingXP: Rules.demoStartXP)
-            data.scoreEntries = [RankingStore.score(for: entry, player: player)]
+            Self.merge(RankingStore.score(for: entry, player: player), into: &data.scoreEntries)
             return entry
+        }
+    }
+
+    private static func merge(_ entry: ScoreEntry, into scores: inout [ScoreEntry]) {
+        if let index = scores.firstIndex(where: { $0.scoreID == entry.scoreID }) {
+            if scores[index].isProvisional { scores[index] = entry }
+        } else {
+            scores.append(entry)
         }
     }
 }

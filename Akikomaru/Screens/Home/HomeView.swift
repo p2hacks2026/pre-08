@@ -1,0 +1,347 @@
+import SwiftUI
+
+/// S01 ホーム（F1、F5、F10）。
+/// リアルタイムクエストの欄、レベルとXP、今日の開催、ホストモードとデモへの入口。
+struct HomeView: View {
+    @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var chrome: AppChrome
+    @State private var rulesOpen = false
+
+    var body: some View {
+        ScrollView {
+            if case .home(let info) = services.quest.state {
+                content(info)
+            } else {
+                // ゲームの画面を出しているあいだ（裏側）は直前の内容を出さない
+                Color.clear.frame(height: 1)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .sheet(isPresented: $rulesOpen) { RulesSheet() }
+    }
+
+    private func content(_ info: HomeInfo) -> some View {
+        // 1秒ごとに締切までの時間を出し直す（表示だけ。状態は QuestController が持つ）
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date
+            VStack(alignment: .leading, spacing: 0) {
+                greeting(info, now: now)
+                questCard(info, now: now).padding(.top, 24)
+                levelSection(info).padding(.top, 32)
+                todaySection(info, now: now).padding(.top, 32)
+                hostEntry.padding(.top, 32)
+                demoEntry.padding(.top, 16)
+            }
+            .padding(.horizontal, Theme.padding)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+    }
+
+    // MARK: - あいさつ
+
+    private func greeting(_ info: HomeInfo, now: Date) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(JST.dayHeader(now)).font(.system(size: 14)).foregroundColor(Theme.sub)
+                Text("こんにちは、\(services.displayNickname)さん")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                    .lineLimit(2)
+                Text("次のリアルタイムクエストは\(JST.relativeDay(info.nextStartAt, now: now)) \(JST.time(info.nextStartAt))から")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.sub)
+            }
+            Spacer(minLength: 8)
+            Button { chrome.switchTab(.profile) } label: {
+                AvatarView(name: services.displayNickname, size: 40)
+            }
+            .buttonStyle(.tap)
+            .accessibilityLabel("プロフィール")
+        }
+    }
+
+    // MARK: - リアルタイムクエスト
+
+    private func questCard(_ info: HomeInfo, now: Date) -> some View {
+        let beforeDeadline = now < info.deadlineAt
+        let secondsToDeadline = Int(info.deadlineAt.timeIntervalSince(now))
+        let bonus = isBonus(info.nextStartAt)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(info.isJoined ? "参加中" : "リアルタイムクエスト")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(0.2)))
+                if services.displayDemoMode {
+                    Text("デモ中")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.2)))
+                }
+                Spacer()
+                Label("締切 \(JST.time(info.deadlineAt))", systemImage: "clock")
+                    .font(.num(12, weight: .regular))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+
+            Text("みんなで「！」を完成させろ！")
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 16)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(JST.relativeDay(info.nextStartAt, now: now)).font(.system(size: 16, weight: .semibold))
+                Text(JST.time(info.nextStartAt)).font(.num(40, weight: .bold))
+                Text("開始").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                if bonus {
+                    Text("1.5倍の回")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white))
+                }
+            }
+            .padding(.top, 8)
+
+            Group {
+                if info.isJoined && beforeDeadline {
+                    Text("締切まで \(JST.duration(secondsToDeadline))・締切でアプリを開いたままにしてね")
+                } else if info.isJoined {
+                    Text("締め切りました。まもなく始まります")
+                } else if beforeDeadline {
+                    Text("制限時間10分・開始1分前に締切。2人以上で開催")
+                } else {
+                    Text("この回の参加は締め切りました")
+                }
+            }
+            .font(.system(size: 13))
+            .foregroundColor(.white.opacity(0.85))
+            .padding(.top, 4)
+
+            HStack(spacing: 8) {
+                if info.isJoined {
+                    Button { services.quest.cancelJoin() } label: {
+                        Text("参加を取り消す")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.6)))
+                    }
+                    .disabled(!beforeDeadline)
+                    .opacity(beforeDeadline ? 1 : 0.4)
+                } else {
+                    Button { services.quest.join() } label: {
+                        Text("参加する")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(Theme.accent)
+                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                    }
+                    .disabled(!beforeDeadline)
+                    .opacity(beforeDeadline ? 1 : 0.4)
+                }
+                Button { rulesOpen = true } label: {
+                    Image(systemName: "questionmark")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundColor(.white)
+                        .frame(width: 48, height: 48)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.2)))
+                }
+                .accessibilityLabel("あそびかた")
+            }
+            .buttonStyle(.tap)
+            .padding(.top, 24)
+        }
+        .foregroundColor(.white)
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.accentGradient))
+        .kitShadow()
+    }
+
+    private func isBonus(_ date: Date) -> Bool {
+        let c = JST.calendar.dateComponents([.hour, .minute], from: date)
+        return Schedule.isDisplayBonusSlot(hour: c.hour ?? 0, minute: c.minute ?? 0)
+    }
+
+    // MARK: - レベルとXP
+
+    private func levelSection(_ info: HomeInfo) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "レベルとXP")
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 16) {
+                    tile(value: "Lv.\(info.level)", label: "いまのレベル", tone: .mint, height: 144) { chrome.switchTab(.profile) }
+                    tile(value: "\(info.xp)", label: "累計XP", tone: .sun, height: 112) { chrome.push(.history) }
+                }
+                VStack(spacing: 16) {
+                    tile(value: "今週", label: "ランキング", tone: .rose, height: 112) { chrome.switchTab(.ranking) }
+                    tile(value: "履歴", label: "参加した回", tone: .sky, height: 144) { chrome.push(.history) }
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Lv.\(info.level) → Lv.\(info.level + 1)").font(.num(14, weight: .semibold)).foregroundColor(Theme.ink)
+                    Spacer()
+                    Text("あと \(info.xpToNext) XP").font(.num(13, weight: .regular)).foregroundColor(Theme.sub)
+                }
+                ProgressBar(value: info.levelProgress)
+                Text("1ポイント＝1XP。「！」を完成させるとたくさん貯まります")
+                    .font(.system(size: 12)).foregroundColor(Theme.sub)
+            }
+            .padding(16)
+            .kitCard()
+            .padding(.top, 16)
+        }
+    }
+
+    private func tile(value: String, label: String, tone: Tile, height: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Text(value).font(.num(28, weight: .semibold))
+                Text(label).font(.system(size: 12)).foregroundColor(.white.opacity(0.9))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(tone.gradient))
+            .tileShadow()
+        }
+        .buttonStyle(.tap)
+    }
+
+    // MARK: - 今日の開催
+
+    private func todaySection(_ info: HomeInfo, now: Date) -> some View {
+        let day = info.nextStartAt
+        let dates = Schedule.displayDates(on: day)
+        return VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "\(JST.relativeDay(day, now: now))の開催", action: "通知と予約", onAction: { chrome.push(.notifications) })
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(dates, id: \.self) { d in
+                        slotPill(d, next: d == info.nextStartAt, past: d < now)
+                    }
+                }
+                .padding(.horizontal, Theme.padding)
+                .padding(.vertical, 12)
+            }
+            .padding(.horizontal, -Theme.padding)
+            Text("時刻は日本時間（JST）・9:10と18:00の回はポイント1.5倍")
+                .font(.system(size: 12)).foregroundColor(Theme.sub)
+        }
+    }
+
+    private func slotPill(_ d: Date, next: Bool, past: Bool) -> some View {
+        let c = JST.calendar.dateComponents([.hour, .minute], from: d)
+        let bonus = Schedule.isDisplayBonusSlot(hour: c.hour ?? 0, minute: c.minute ?? 0)
+        let note: String
+        if next { note = "次の回" } else if past { note = "終了" } else if bonus { note = "1.5倍" } else { note = " " }
+        return VStack(spacing: 4) {
+            Text(JST.time(d)).font(.num(16, weight: .semibold))
+            Text(note)
+                .font(.system(size: 11))
+                .foregroundColor(next ? .white.opacity(0.85) : Theme.sub)
+        }
+        .foregroundColor(next ? .white : past ? Theme.faint : Theme.ink)
+        .frame(width: 64, height: next ? 88 : 76)
+        .background(
+            Capsule().fill(next ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.white))
+        )
+        .shadow(color: next ? Theme.accent.opacity(0.4) : .clear, radius: 10, x: 0, y: 8)
+    }
+
+    // MARK: - 入口
+
+    private var hostEntry: some View {
+        Button { chrome.switchTab(.host) } label: {
+            HStack(spacing: 16) {
+                Image(systemName: "megaphone")
+                    .font(.system(size: 20))
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.sun.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ホストモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                    Text("ごはん・勉強・遊びの仲間を募集する").font(.system(size: 13)).foregroundColor(Theme.sub)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
+    }
+
+    private var demoEntry: some View {
+        Button { chrome.push(.demoSettings) } label: {
+            HStack(spacing: 16) {
+                Image(systemName: "play.rectangle")
+                    .font(.system(size: 20))
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.sky.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("デモ").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                    Text(services.displayDemoMode ? "デモ中・手動で開始できます" : "時刻を待たずに手動で開始する")
+                        .font(.system(size: 13)).foregroundColor(Theme.sub)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
+    }
+}
+
+/// あそびかた（ホームの「？」ボタン）
+struct RulesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    rule(1, "参加する", "ホームの「参加する」を押す。開始1分前に締め切り、2人以上なら開催。締切のときはアプリを開いたままにしてね。")
+                    rule(2, "集まる", "開始すると集まる階（1階か3階）が出ます。制限時間は10分。")
+                    rule(3, "探す", "あなたの役（棒か丸）はひみつ。画面を掲げて参加者を探そう。近くにいると知らせが変わります。")
+                    rule(4, "iPhoneを近づける", "相手とiPhoneをくっつけて約1秒。棒と丸なら「！」が完成。同じマーク同士だと2人ともライフ−1。")
+                    rule(5, "「？」に注意", "人数が奇数のときは1人だけ「？」がいます。「？」に触れると+1点・ライフ−1。")
+                    rule(6, "終わり", "完成・ライフ0・時間切れ・最後の1人で終わり。リザルトで自分の役とポイントが分かります。")
+                }
+                .padding(Theme.padding)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("あそびかた")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+        .tint(Theme.accent)
+        .presentationDetents([.large])
+    }
+
+    private func rule(_ n: Int, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Text("\(n)")
+                .font(.num(16, weight: .bold))
+                .foregroundColor(.white)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Tile.at(n - 1).gradient))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                Text(text).font(.system(size: 14)).foregroundColor(Theme.sub).lineSpacing(3)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .kitCard()
+    }
+}
