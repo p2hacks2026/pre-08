@@ -42,6 +42,15 @@ public struct Rules: Codable, Equatable, Sendable {
     public var touchGrace: TimeInterval = 0.5
     public var judgmentDelay: TimeInterval = 0.5
     public var reportsTimeout: TimeInterval = 2
+    static let rangingTick: TimeInterval = 0.1
+    static let freshDistance: TimeInterval = 0.3
+    static let touchReleaseMargin = 0.10
+    static let rangingRetries = 3
+    static let invitationTimeout: TimeInterval = 10
+    static let reconnectInterval: TimeInterval = 2
+    static let maximumPlayers = 4
+    // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
+    static let startAnnouncementWait: TimeInterval = 1
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }
