@@ -160,13 +160,17 @@ final class QuestController: ObservableObject, QuestControlling {
         tick()
     }
 
-    func startManually() {
+    func startManually() { startManually(practice: false) }
+
+    func startPracticeDemo() { startManually(practice: true) }
+
+    private func startManually(practice: Bool) {
         guard case .home = state, !service.isBusy, service.joined == nil else { return }
-        guard service.canStart else {
+        guard service.canStartManually(practice: practice) else {
             state = .joinFailed(message: "開始できる参加者がそろっていません")
             return
         }
-        service.startManually()
+        service.startManually(practice: practice)
     }
 
     func requestLeave() {

@@ -11,7 +11,7 @@ struct DemoSettingsView: View {
                 Toggle(isOn: Binding(get: { services.displayDemoMode }, set: { services.quest.setDemoMode($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("デモモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
-                        Text("配役を固定し、点は通常のデータと分けて記録します")
+                        Text("デモの点は通常プレイと分けて記録します。参加端末すべてでオンにしてください。")
                             .font(.system(size: 12)).foregroundColor(Theme.sub)
                     }
                 }
@@ -43,13 +43,24 @@ struct DemoSettingsView: View {
                 SectionHeader(title: "手動開始").padding(.top, 32)
                 Text("時刻を待たずに、いまつながっている参加者で始めます。2人以上が必要です（1分前の締切は使いません）。")
                     .font(.system(size: 13)).foregroundColor(Theme.sub).lineSpacing(3)
-                PrimaryButton(title: "手動で開始する", systemImage: "play") {
+                PrimaryButton(title: services.displayDemoMode ? "台本デモを開始" : "通常プレイを手動で開始", systemImage: "play") {
                     services.quest.startManually()
                 }
                 .disabled(!canChangeDemo)
                 .padding(.top, 12)
 
-                SectionHeader(title: "台本の順番").padding(.top, 32)
+                if services.displayDemoMode, let controller = services.deviceController {
+                    Text("任意の名前で参加でき、役は自動で決まります。2〜8台で、1台だけが開始してください。")
+                        .font(.system(size: 13)).foregroundColor(Theme.sub)
+                        .padding(.top, 16)
+                    PrimaryButton(title: "一般プレイのデモを開始", systemImage: "play", variant: .secondary) {
+                        controller.startPracticeDemo()
+                    }
+                    .disabled(!canChangeDemo)
+                    .padding(.top, 8)
+                }
+
+                SectionHeader(title: "台本デモの順番").padding(.top, 32)
                 VStack(alignment: .leading, spacing: 12) {
                     step(1, "「？」の人がしんのすけに触れる")
                     step(2, "みのりとしんのすけが「！」を完成")

@@ -74,12 +74,14 @@ final class ParticipantService: ObservableObject {
     private var hosting: HostLineup?
     private var hostingCandidates: [PeerMessage.Hello] = []
     private var hostingOccurrence: Schedule.Occurrence?
+    private var hostingPractice = false
     private var hostingSentAt: TimeInterval = 0
     // 自分が親機として start を送った回（自分宛ての start を受け取るまで）。
     private var ownSession: String?
     private var realtimeSettled = false
     private var manualWaitingSince: TimeInterval?
     private var announcedCandidates: [PeerMessage.Hello] = []
+    private var announcedPractice = false
     // 受け取った lineup の人数（締切の処理まで預かった lineup の待機画面に使う）。
     private var lineupSizes: [String: Int] = [:]
     private var startsAt: TimeInterval = 0
@@ -144,10 +146,12 @@ final class ParticipantService: ObservableObject {
         finishHosting(now: now)
     }
 
-    private func openHosting(session: String, candidates: [PeerMessage.Hello], occurrence: Schedule.Occurrence?) {
+    private func openHosting(session: String, candidates: [PeerMessage.Hello],
+                             occurrence: Schedule.Occurrence?, practice: Bool = false) {
         hosting = HostLineup(session: session, candidates: candidates.map(\.id))
         hostingCandidates = candidates
         hostingOccurrence = occurrence
+        hostingPractice = practice
         hostingSentAt = uptime
         waitingCount = candidates.count + 1
         let members = [PeerMessage.Member(id: id, nickname: name)]
@@ -162,7 +166,9 @@ final class ParticipantService: ObservableObject {
         guard let hosting else { return }
         let occurrence = hostingOccurrence
         self.hosting = nil
-        guard let confirmed = hosting.confirmed(host: id) else {
+        let practice = hostingPractice
+        let maximum = practice ? Rules.maximumPracticePlayers : Rules.maximumPlayers
+        guard let confirmed = hosting.confirmed(host: id, maximumPlayers: maximum) else {
             if let occurrence { cancelRound(QuestFlow.slotID(occurrence.startAt)) }
             else { failManual("開始できる参加者がそろっていません") }
             return
@@ -173,7 +179,7 @@ final class ParticipantService: ObservableObject {
         ownSession = hosting.session
         choice.commitAsHost(session: hosting.session)
         beginAsHost(with: hostingCandidates.filter { confirmed.contains($0.id) }, startingXP: hosting.acks,
-                    session: hosting.session, occurrence: occurrence, now: now)
+                    session: hosting.session, occurrence: occurrence, practice: practice, now: now)
     }
 
     // 候補を知ったとき（開始の予告、締切で見えたいちばん小さいID）。
@@ -212,10 +218,11 @@ final class ParticipantService: ObservableObject {
     }
 
     private func receiveLineup(_ lineup: PeerMessage.Lineup, session: String, from sender: PlayerID) {
+        let maximum = lineup.kind == .manual && demo ? Rules.maximumPracticePlayers : Rules.maximumPlayers
         guard sessionID == nil, ownSession == nil, lineup.host == sender,
               lineup.candidates.contains(where: { $0.id == id }),
               lineup.candidates.contains(where: { $0.id == sender }),
-              (Rules.minimumPlayers...Rules.maximumPlayers).contains(lineup.candidates.count),
+              (Rules.minimumPlayers...maximum).contains(lineup.candidates.count),
               Set(lineup.candidates.map(\.id)).count == lineup.candidates.count else { return }
         switch lineup.kind {
         case .realtime:
@@ -305,9 +312,10 @@ final class ParticipantService: ObservableObject {
         }
     }
 
-    var canStart: Bool {
-        !isBusy && joined == nil && !name.isEmpty &&
-            (Rules.minimumPlayers...Rules.maximumPlayers).contains(manualPeers.count + 1)
+    func canStartManually(practice: Bool) -> Bool {
+        let maximum = practice ? Rules.maximumPracticePlayers : Rules.maximumPlayers
+        return (!practice || demo) && !isBusy && joined == nil && !name.isEmpty &&
+            (Rules.minimumPlayers...maximum).contains(manualPeers.count + 1)
     }
 
     private var manualPeers: [PeerMessage.Hello] { eligiblePeers.filter { $0.joinedSlot == nil } }
@@ -360,14 +368,15 @@ final class ParticipantService: ObservableObject {
         for peer in link.connected.keys { sendHello(to: peer) }
     }
 
-    func startManually() {
-        guard canStart else { return }
+    func startManually(practice: Bool = false) {
+        guard canStartManually(practice: practice) else { return }
         // 同時押しの調停: まず開始の予告を送り、Rules.startAnnouncementWait だけ待つ（§5.1 と同じくIDの小さい端末を親機にする）。
         // 押した時点の参加者を保持し、待つ間につながった端末は入れない。
         perform(choice.hear(id))
         guard choice.isOwnCandidate else { return }
         isAnnouncingStart = true
         announcedAt = uptime
+        announcedPractice = practice
         announcedCandidates = manualPeers
         for peer in announcedCandidates {
             send(PeerMessage(sessionID: PeerMessage.lobbyID, body: .startAnnounce(candidate: id)), to: peer.id)
@@ -379,21 +388,24 @@ final class ParticipantService: ObservableObject {
     private func finishAnnouncement(at uptime: TimeInterval) {
         guard isAnnouncingStart, let announcedAt, uptime - announcedAt >= Rules.startAnnouncementWait else { return }
         let candidates = announcedCandidates
+        let practice = announcedPractice
         cancelAnnouncement()
         guard sessionID == nil, choice.isOwnCandidate else { return }
-        openHosting(session: UUID().uuidString, candidates: candidates, occurrence: nil)
+        openHosting(session: UUID().uuidString, candidates: candidates, occurrence: nil, practice: practice)
     }
 
     private func cancelAnnouncement() {
         isAnnouncingStart = false
         announcedAt = nil
         announcedCandidates = []
+        announcedPractice = false
     }
 
     private func beginAsHost(with candidates: [PeerMessage.Hello], startingXP: [PlayerID: Int], session: String,
-                             occurrence: Schedule.Occurrence?, now: Date) {
+                             occurrence: Schedule.Occurrence?, practice: Bool, now: Date) {
+        let maximum = practice ? Rules.maximumPracticePlayers : Rules.maximumPlayers
         guard sessionID == nil, !name.isEmpty,
-              (Rules.minimumPlayers...Rules.maximumPlayers).contains(candidates.count + 1) else {
+              (Rules.minimumPlayers...maximum).contains(candidates.count + 1) else {
             failHosting("開始できる参加者がそろっていません", occurrence: occurrence)
             return
         }
@@ -408,6 +420,7 @@ final class ParticipantService: ObservableObject {
         do {
             let seconds = Int(ceil(max(0, occurrence?.startAt.timeIntervalSince(now) ?? 0)))
             let service = try CoordinatorService(host: id, participants: participants, demo: demo && occurrence == nil,
+                                                 scriptedDemo: !practice,
                                                  sessionID: session, slot: occurrence?.slot,
                                                  startedAt: occurrence?.startAt ?? now,
                                                  realtime: occurrence != nil, priorCompletions: reunionPairs(in: names),
@@ -721,8 +734,9 @@ final class ParticipantService: ObservableObject {
             else { failManual("開始の一覧に入れませんでした") }
             return
         }
+        let maximum = start.isDemo && demo && joined == nil ? Rules.maximumPracticePlayers : Rules.maximumPlayers
         guard ids.count == start.participants.count,
-              (Rules.minimumPlayers...Rules.maximumPlayers).contains(ids.count),
+              (Rules.minimumPlayers...maximum).contains(ids.count),
               ids.contains(sender), start.secondsUntilStart >= 0,
               start.secondsUntilStart <= Int(Rules.entryLeadTime),
               start.elapsed >= 0, start.elapsed < start.duration,

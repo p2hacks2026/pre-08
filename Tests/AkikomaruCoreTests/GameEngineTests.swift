@@ -603,6 +603,22 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(Rules.Slot(hour: 9, minute: 40).hasTimeBonus)
     }
 
+    func testPracticeDemoCastsEightPlayersWithoutScriptedNames() throws {
+        var rng = SeededGenerator()
+        let lineup = (1...Rules.maximumPracticePlayers).map { Participant(nickname: "player-\($0)") }
+        let game = try GameEngine(participants: lineup, kind: .manual, startedAt: start,
+                                  isDemo: true, scriptedDemo: false, rng: &rng)
+        XCTAssertTrue(game.isDemo)
+        XCTAssertEqual(game.players.values.filter { $0.role == .bar }.count, 4)
+        XCTAssertEqual(game.players.values.filter { $0.role == .dot }.count, 4)
+        XCTAssertTrue(game.players.values.allSatisfy { $0.startingXP == Rules.demoStartXP })
+        let host = try XCTUnwrap(lineup.first?.id)
+        let peers = lineup.dropFirst().map(\.id)
+        XCTAssertNil(QuestFlow.confirmedParticipants(host: host, candidates: peers, acknowledgements: Set(peers)))
+        XCTAssertEqual(QuestFlow.confirmedParticipants(host: host, candidates: peers, acknowledgements: Set(peers),
+                                                       maximumPlayers: Rules.maximumPracticePlayers)?.count, 8)
+    }
+
     func testDemoLineupProblemsAreReportedInsteadOfCastingAsQuestion() {
         XCTAssertEqual(DemoCasting.problem(in: ["みのり", "しんのすけ", "たろう"]), nil)
         XCTAssertEqual(DemoCasting.problem(in: ["みのり", "しんのすけ"]), nil)

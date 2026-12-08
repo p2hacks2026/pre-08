@@ -50,7 +50,7 @@ public struct GameEngine: Sendable {
 
     public init<R: RandomNumberGenerator>(
         participants: [Participant], kind: SessionKind, startedAt: Date,
-        slot: Rules.Slot? = nil, isDemo: Bool = false, fixedFloor: Int? = nil,
+        slot: Rules.Slot? = nil, isDemo: Bool = false, scriptedDemo: Bool = true, fixedFloor: Int? = nil,
         startingDepartures: Set<PlayerID> = [], priorCompletions: Set<PlayerPair> = [],
         reunionEnabled: Bool = true, sessionID: String = "", rules: Rules? = nil, rng: inout R
     ) throws {
@@ -59,7 +59,7 @@ public struct GameEngine: Sendable {
         if let fixedFloor, !Rules.floors.contains(fixedFloor) { throw SetupError.invalidFloor }
 
         let assignments: [(Participant, Role)]
-        if isDemo {
+        if isDemo && scriptedDemo {
             if let problem = DemoCasting.problem(in: participants.map(\.nickname)) {
                 throw SetupError.invalidDemoLineup(problem)
             }

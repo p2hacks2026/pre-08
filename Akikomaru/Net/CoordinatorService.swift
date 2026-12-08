@@ -27,7 +27,7 @@ final class CoordinatorService {
 
     var isRunning: Bool { engine.remainingPlayers > 0 }
 
-    init(host: PlayerID, participants: [Participant], demo: Bool,
+    init(host: PlayerID, participants: [Participant], demo: Bool, scriptedDemo: Bool = true,
          sessionID: String = UUID().uuidString, slot: Rules.Slot? = nil,
          startedAt: Date = Date(), realtime: Bool = false,
          priorCompletions: Set<PlayerPair> = [], reunionEnabled: Bool = true,
@@ -38,7 +38,7 @@ final class CoordinatorService {
         self.send = send
         var rng = SystemRandomNumberGenerator()
         engine = try GameEngine(participants: participants, kind: realtime ? .realtime : .manual, startedAt: startedAt, slot: slot,
-                                isDemo: demo, priorCompletions: priorCompletions, reunionEnabled: reunionEnabled,
+                                isDemo: demo, scriptedDemo: scriptedDemo, priorCompletions: priorCompletions, reunionEnabled: reunionEnabled,
                                 sessionID: sessionID, rng: &rng)
     }
 

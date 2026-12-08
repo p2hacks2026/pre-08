@@ -55,6 +55,8 @@ public struct Rules: Codable, Equatable, Sendable {
     static let invitationTimeout: TimeInterval = 10
     static let reconnectInterval: TimeInterval = 2
     static let maximumPlayers = 4
+    // MCSession は親機を含めて最大8台。
+    static let maximumPracticePlayers = 8
     // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
     static let startAnnouncementWait: TimeInterval = 1
     // 仕様外: 手動開始で lineup を送ってから lineupAck を待つ時間。
