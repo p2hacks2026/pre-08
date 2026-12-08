@@ -14,12 +14,12 @@ final class MockQuestController: ObservableObject, QuestControlling {
     private nonisolated static let screenSeconds = 2
     private static let tickNanoseconds: UInt64 = 1_000_000_000
 
-    private var nickname = ""
+    private(set) var nickname = ""
     private var normalXP = 0
     private var demoXP = 0
     private var joined = false
     private var joinedSlot: Rules.Slot?
-    private var script: Script = .completed
+    @Published private(set) var script: Script = .completed
     private var stage: Task<Void, Never>?
     private var engine: GameEngine?
     private var playerID: PlayerID?
