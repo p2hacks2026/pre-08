@@ -30,6 +30,7 @@ struct PeerMessage: Codable, Equatable {
         let joinedSlot: String?
         let profile: [String: String]
         let priorCompletions: [PlayerID: Int]
+        var questionBoardVersion: Int? = nil
         // hello はつながっている全員に届くので、XP とレベルは入れない（点が推測できるため）。
         // 開始XPは lineupAck で親機にだけ送る。
     }
@@ -140,6 +141,7 @@ struct PeerMessage: Codable, Equatable {
         // 仕様外: 自端末の開始失敗を画面側に流す。
         case startFailed(String)
         case ledgerSync([ScoreEntry])
+        case questionBoard(BoardSyncMessage)
         // 仕様外: §7 の表に型がない残り人数の通知を追加する。
         case remainingPlayers(Int)
         // 仕様外: プレイ中の人の ID の一覧（役・点・終わり方は入れない）。終わる人が出るたびに親機が配り、

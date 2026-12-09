@@ -1,0 +1,163 @@
+import Foundation
+
+@MainActor
+final class QuestionBoardService {
+    private let store: QuestionBoardStore
+    private let loadPlayer: () throws -> Player?
+    private let now: () -> Date
+    let sync: QuestionBoardSync
+    var onChange: (() -> Void)?
+    private var nextExpiration: Date?
+
+    init(directory: URL, loadPlayer: @escaping () throws -> Player?, now: @escaping () -> Date = Date.init) {
+        let store = QuestionBoardStore(directory: directory)
+        self.store = store
+        self.loadPlayer = loadPlayer
+        self.now = now
+        sync = QuestionBoardSync(store: store)
+        sync.onChange = { [weak self] in self?.onChange?() }
+    }
+
+    var syncStatus: BoardSyncStatus { sync.status }
+    var currentPlayerID: PlayerID? { try? loadPlayer()?.id }
+
+    func questions(matching query: String = "") throws -> [BoardQuestionDetail] {
+        let all = projection(try store.load()).questions
+        let search = BoardInput.normalized(query)
+        guard !search.isEmpty else { return all }
+        return all.filter {
+            let question = $0.question
+            return ([question.title, question.body] + question.tags).contains {
+                BoardInput.normalized($0).contains(search)
+            }
+        }
+    }
+
+    func detail(questionID: UUID) throws -> BoardQuestionDetail? {
+        try questions().first { $0.id == questionID }
+    }
+
+    @discardableResult
+    func postQuestion(draft: inout QuestionDraft) throws -> UUID {
+        let player = try requirePlayer()
+        let title = BoardInput.text(draft.title)
+        let body = BoardInput.text(draft.body)
+        let tags = BoardInput.tags(draft.tags)
+        guard BoardInput.validText(title, maxBytes: 480), BoardInput.validText(body, maxBytes: 12_000),
+              BoardInput.validTags(tags) else { throw QuestionBoardError.invalidInput }
+        let question = BoardQuestion(id: UUID(), authorID: player.id, authorName: player.nickname,
+                                     title: title, body: body, tags: tags, createdAt: now())
+        try store.update { append(.question(question), to: &$0) }
+        draft = QuestionDraft()
+        didSaveRecord()
+        return question.id
+    }
+
+    @discardableResult
+    func postAnswer(questionID: UUID, body input: String) throws -> UUID {
+        let player = try requirePlayer()
+        let body = BoardInput.text(input)
+        guard BoardInput.validText(body, maxBytes: 12_000) else { throw QuestionBoardError.invalidInput }
+        let date = now()
+        let answer = BoardAnswer(id: UUID(), questionID: questionID, authorID: player.id,
+                                 authorName: player.nickname, body: body, createdAt: date)
+        try store.update { state in
+            guard let detail = BoardProjection(state, playerID: player.id, now: date).questions
+                .first(where: { $0.id == questionID }) else { throw QuestionBoardError.questionNotFound }
+            guard detail.canReply, date >= detail.question.createdAt else { throw QuestionBoardError.repliesClosed }
+            append(.answer(answer), to: &state)
+        }
+        didSaveRecord()
+        return answer.id
+    }
+
+    func markResolved(questionID: UUID) throws {
+        let player = try requirePlayer()
+        let date = now()
+        let changed = try store.update { state in
+            guard let detail = BoardProjection(state, playerID: player.id, now: date).questions
+                .first(where: { $0.id == questionID }) else { throw QuestionBoardError.questionNotFound }
+            guard detail.question.authorID == player.id else { throw QuestionBoardError.notQuestionAuthor }
+            guard detail.canResolve else { return false }
+            let resolution = BoardResolution(id: UUID(), questionID: questionID, authorID: player.id,
+                                             createdAt: max(date, detail.question.createdAt))
+            append(.resolution(resolution), to: &state)
+            return true
+        }
+        if changed { didSaveRecord() }
+    }
+
+    func expertiseTags() throws -> [String] { try store.load().expertiseTags }
+
+    func setExpertiseTags(_ values: [String]) throws {
+        _ = try requirePlayer()
+        let tags = BoardInput.tags(values)
+        guard BoardInput.validTags(tags) else { throw QuestionBoardError.invalidInput }
+        try store.update { $0.expertiseTags = tags }
+        onChange?()
+    }
+
+    func homePreview() throws -> BoardHomePreview {
+        let player = try requirePlayer()
+        let data = try store.load()
+        let questions = projection(data).questions
+        let mine = questions.lazy.filter { $0.question.authorID == player.id }.compactMap { detail in
+            detail.answers.last.map { BoardHomePreview.AnsweredQuestion(question: detail.question, answer: $0) }
+        }.first
+        let expertise = Set(data.expertiseTags.map(BoardInput.normalized))
+        let unanswered = questions.first {
+            $0.question.authorID != player.id && $0.canReply && $0.answers.isEmpty
+                && !expertise.isDisjoint(with: $0.question.tags.map(BoardInput.normalized))
+        }?.question
+        return BoardHomePreview(myQuestion: mine, unansweredQuestion: unanswered)
+    }
+
+    func notifications() throws -> [BoardNotification] {
+        let player = try requirePlayer()
+        let state = try store.load()
+        return projection(state).notifications(for: player.id, readIDs: state.readNotificationIDs)
+    }
+
+    var unreadCount: Int { (try? notifications().filter { !$0.isRead }.count) ?? 0 }
+
+    func markRead(notificationID: UUID) throws {
+        let player = try requirePlayer()
+        let date = now()
+        let changed = try store.update { state in
+            let notifications = BoardProjection(state, playerID: player.id, now: date)
+                .notifications(for: player.id, readIDs: state.readNotificationIDs)
+            guard notifications.contains(where: { $0.id == notificationID }) else { return false }
+            return state.readNotificationIDs.insert(notificationID).inserted
+        }
+        if changed { onChange?() }
+    }
+
+    func tick(uptime: TimeInterval) {
+        sync.tick(uptime: uptime)
+        if let nextExpiration, now() >= nextExpiration {
+            self.nextExpiration = nil
+            onChange?()
+        }
+    }
+
+    private func projection(_ state: BoardState) -> BoardProjection {
+        let projection = BoardProjection(state, playerID: currentPlayerID, now: now())
+        nextExpiration = projection.questions.lazy.filter(\.canReply).map(\.expiresAt).min()
+        return projection
+    }
+
+    private func requirePlayer() throws -> Player {
+        guard let player = try loadPlayer() else { throw QuestionBoardError.playerUnavailable }
+        return player
+    }
+
+    private func append(_ record: BoardRecord, to state: inout BoardState) {
+        state.records[record.id] = record
+        state.awaitingDelivery.insert(record.id)
+    }
+
+    private func didSaveRecord() {
+        sync.recordsChanged()
+        onChange?()
+    }
+}

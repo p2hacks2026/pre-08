@@ -10,6 +10,7 @@ final class ParticipantService: ObservableObject {
         let text: String
     }
 
+    weak var questionBoard: QuestionBoardService?
     @Published var nickname = ""
     @Published var demo = false
     @Published private(set) var peers: [PlayerID: PeerMessage.Hello] = [:]
@@ -353,6 +354,7 @@ final class ParticipantService: ObservableObject {
         timer?.invalidate()
         timer = nil
         link.stop()
+        questionBoard?.sync.disconnectAll()
         peers.removeAll()
         syncedPeers.removeAll()
         pendingLedger.removeAll()
@@ -459,6 +461,7 @@ final class ParticipantService: ObservableObject {
     private func tick() {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
+        questionBoard?.tick(uptime: uptime)
         finishAnnouncement(at: uptime)
         if hosting != nil, hostingOccurrence == nil, uptime - hostingSentAt >= Rules.manualAckWindow {
             finishHosting(now: Date())
@@ -500,6 +503,7 @@ final class ParticipantService: ObservableObject {
                 service.connection(peer, connected: true, uptime: uptime, resend: false)
             }
         } else {
+            questionBoard?.sync.connection(peer, connected: false)
             syncedPeers.remove(peer)
             pendingLedger[peer] = nil
             if let hello = peers.removeValue(forKey: peer) {
@@ -560,7 +564,9 @@ final class ParticipantService: ObservableObject {
     }
 
     private func sendHello(to peer: PlayerID) {
-        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) }, profile: SampleData.profile(for: name), priorCompletions: priorCompletions)
+        let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) },
+                                      profile: SampleData.profile(for: name), priorCompletions: priorCompletions,
+                                      questionBoardVersion: questionBoard == nil ? nil : BoardSyncMessage.version)
         send(PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello)), to: peer)
     }
 
@@ -607,6 +613,8 @@ final class ParticipantService: ObservableObject {
             let isNew = peers[sender] == nil
             peerSessions[sender] = message.sessionID
             peers[sender] = hello
+            questionBoard?.sync.connection(sender, connected: hello.questionBoardVersion == BoardSyncMessage.version
+                                           && !hello.nickname.isEmpty)
             if isNew {
                 log("\(hello.nickname.isEmpty ? "名前未設定の端末" : hello.nickname) が接続")
                 if sender == host {
@@ -632,6 +640,11 @@ final class ParticipantService: ObservableObject {
         }
         guard sender == id || peers[sender] != nil else { return }
         switch message.body {
+        case let .questionBoard(payload):
+            guard message.sessionID == PeerMessage.lobbyID,
+                  peers[sender]?.questionBoardVersion == BoardSyncMessage.version else { return }
+            questionBoard?.sync.receive(payload, from: sender)
+            return
         case let .startAnnounce(candidate):
             // 予告を聞いた端末は、自分が知るいちばん小さいIDの候補だけを待つ。
             guard candidate == sender, message.sessionID == PeerMessage.lobbyID,
@@ -925,5 +938,11 @@ final class ParticipantService: ObservableObject {
         case .gainedAsQuestion: return "？の得点"
         case .alreadyTouched: return "触れたことがある"
         }
+    }
+}
+
+extension ParticipantService: QuestionBoardTransport {
+    func sendQuestionBoard(_ message: BoardSyncMessage, to peer: PlayerID) {
+        send(.init(sessionID: PeerMessage.lobbyID, body: .questionBoard(message)), to: peer)
     }
 }
