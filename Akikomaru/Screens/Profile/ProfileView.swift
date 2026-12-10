@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// プロフィールのタブ。自分のプロフィール（サンプル）、レベル、各画面への入口。
+/// プロフィールのタブ。自分のプロフィール、レベル、各画面への入口。
 struct ProfileView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
@@ -8,7 +8,7 @@ struct ProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: FrontendSamples.myProfile)
+                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: services.profileFields, showsLocalDetails: true)
 
                 if let info = levelInfo {
                     VStack(alignment: .leading, spacing: 12) {
@@ -59,16 +59,26 @@ struct ProfileView: View {
     }
 }
 
-/// S17 プロフィール設定（F12、仮実装）。サンプルの内容を表示する。保存も共有もしない。
+/// S17 プロフィール設定（F12）。
 struct ProfileSettingsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
+    private struct TagDraft: Identifiable {
+        let id = UUID()
+        var text: String
+    }
+
+    @State private var fields = ProfileFields()
+    @State private var tags: [TagDraft] = []
     @State private var showOnRanking = true
+    @State private var loaded = false
+    @State private var error: String?
+
+    private var hasRoomForTag: Bool { tags.count < Rules.maximumProfileTags }
 
     var body: some View {
-        let p = FrontendSamples.myProfile
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Spacer()
                     VStack(spacing: 8) {
@@ -80,24 +90,47 @@ struct ProfileSettingsView: View {
                     Spacer()
                 }
 
-                DetailList(rows: [
-                    .init(label: "ニックネーム", value: services.displayNickname),
-                    .init(label: "学部", value: p.faculty),
-                    .init(label: "学年", value: p.grade),
-                    .init(label: "ひとこと", value: p.bio),
-                ])
-                .padding(.top, 24)
+                DetailList(rows: [.init(label: "ニックネーム", value: services.displayNickname)])
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("共通点に使う項目").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
-                    FlowTags(tags: p.tags, highlighted: false)
-                    Text("触れ合った相手と一致すると、2人とも共通点ボーナス+5")
-                        .font(.system(size: 12)).foregroundColor(Theme.sub)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("学部").font(.subheadline)
+                    TextField("学部", text: $fields.faculty)
+                        .textFieldStyle(.roundedBorder)
+                    Text("学年").font(.subheadline)
+                    TextField("学年", text: $fields.grade)
+                        .textFieldStyle(.roundedBorder)
+                    Text("ひとこと（最大\(Rules.maximumProfileBioLength)文字）").font(.subheadline)
+                    TextField("ひとこと", text: $fields.bio, axis: .vertical)
+                        .lineLimit(3...6)
+                        .textFieldStyle(.roundedBorder)
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .kitCard()
-                .padding(.top, 16)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("共通点タグ（1つ最大\(Rules.maximumProfileTagLength)文字）").font(.subheadline)
+                    ForEach($tags) { $tag in
+                        let id = tag.id
+                        HStack {
+                            TextField("タグ", text: $tag.text)
+                                .textFieldStyle(.roundedBorder)
+                            Button(role: .destructive) {
+                                tags.removeAll { $0.id == id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .accessibilityLabel("タグを削除")
+                        }
+                    }
+                    Button {
+                        tags.append(TagDraft(text: ""))
+                    } label: {
+                        Label("タグを追加", systemImage: "plus")
+                    }
+                    .disabled(!hasRoomForTag)
+                    if !hasRoomForTag {
+                        Text("タグは最大\(Rules.maximumProfileTags)つです。追加するにはタグを削除してください。")
+                            .font(.footnote).foregroundColor(Theme.sub)
+                    }
+                }
 
                 Toggle(isOn: $showOnRanking) {
                     Text("ランキングに名前を出す").font(.system(size: 15)).foregroundColor(Theme.ink)
@@ -105,11 +138,14 @@ struct ProfileSettingsView: View {
                 .tint(Theme.accent)
                 .padding(16)
                 .kitCard()
-                .padding(.top, 16)
 
-                Text("プロフィールはサンプルです。保存も共有もしません（仮実装）")
-                    .font(.system(size: 12)).foregroundColor(Theme.sub)
-                    .padding(.top, 16)
+                Text("学部・学年・タグを近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。")
+                    .font(.footnote).foregroundColor(Theme.sub)
+
+                if let error { Text(error).font(.footnote).foregroundColor(.red) }
+
+                PrimaryButton(title: "保存", action: save)
+                    .disabled(!loaded)
             }
             .padding(.horizontal, Theme.padding)
             .padding(.top, 8)
@@ -118,6 +154,36 @@ struct ProfileSettingsView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("プロフィール設定")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !loaded else { return }
+            do {
+                fields = try services.loadProfile()
+                tags = fields.tags.map { TagDraft(text: $0) }
+                loaded = true
+                error = nil
+            } catch {
+                self.error = "プロフィールを読み込めませんでした。"
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            var draft = fields
+            draft.tags = tags.map(\.text)
+            fields = try services.saveProfile(draft)
+            tags = fields.tags.map { TagDraft(text: $0) }
+            error = nil
+            chrome.toast("プロフィールを保存しました")
+        } catch ProfileFields.ValidationError.tooManyTags {
+            error = "タグは最大\(Rules.maximumProfileTags)つです。"
+        } catch ProfileFields.ValidationError.tagTooLong {
+            error = "タグは1つ\(Rules.maximumProfileTagLength)文字以内で入力してください。"
+        } catch ProfileFields.ValidationError.bioTooLong {
+            error = "ひとことは\(Rules.maximumProfileBioLength)文字以内で入力してください。"
+        } catch {
+            self.error = "プロフィールを保存できませんでした。"
+        }
     }
 }
 

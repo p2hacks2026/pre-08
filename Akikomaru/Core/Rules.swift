@@ -6,6 +6,10 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let minimumPlayers = 2
     public static let floors = [1, 3]
     public static let demoStartXP = 25
+    public static let maximumProfileTags = 5
+    public static let maximumProfileTagLength = 20
+    public static let maximumProfileBioLength = 200
+
     public static let demoBarName = "みのり"
     public static let demoDotName = "しんのすけ"
     // 仕様外: デモは台本の3人（棒・丸・「？」）まで。

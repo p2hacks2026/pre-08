@@ -23,6 +23,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
     private var stage: Task<Void, Never>?
     private var engine: GameEngine?
     private var playerID: PlayerID?
+    private var roundProfile: [String: String]?
     private var nextSteps: [Step] = []
 
     private enum Step {
@@ -213,6 +214,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
         joined = false
         joinedSlot = nil
         engine = game
+        roundProfile = demoRun ? SampleData.profile(for: nickname) : nil
         let bars = lineup.map(\.id).filter { game.players[$0]?.role == .bar }
         let dots = lineup.map(\.id).filter { game.players[$0]?.role == .dot }
         let question = lineup.first { game.players[$0.id]?.role == .question }?.id
@@ -353,7 +355,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
         state = .result(ResultInfo(
             role: player.role, reason: reason, breakdown: player.points, total: player.points.total,
             levelBefore: Scoring.level(for: player.startingXP), levelAfter: Scoring.level(for: finalXP),
-            partners: player.partners, isProvisional: false
+            partners: player.partners, isProvisional: false, myProfile: roundProfile
         ))
     }
 

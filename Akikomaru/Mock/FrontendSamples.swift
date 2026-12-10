@@ -1,13 +1,6 @@
 import Foundation
 
 enum FrontendSamples {
-    static let myProfile = SampleProfile(
-        faculty: "システム情報科学部",
-        grade: "2年",
-        bio: "空きコマはだいたい図書館かラウンジにいます。ボドゲとカフェ巡りが好き。気軽に話しかけてください。",
-        tags: ["数学総合演習Ⅰ落単", "ボードゲーム", "カフェ巡り"]
-    )
-
     // MARK: - ホストの掲示板（F11、仮実装）
 
     enum Category: String, CaseIterable, Identifiable {

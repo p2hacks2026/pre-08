@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// S11 相手のプロフィール（サンプル。F6、F9）
+/// S11 相手のプロフィール（F6、F9）
 struct PartnerProfileView: View {
     let partner: PartnerDisplay
 
@@ -22,9 +22,7 @@ struct PartnerProfileView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("ひとこと").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
-                    Text(partner.profile.bio).font(.system(size: 15)).foregroundColor(Theme.ink).lineSpacing(4)
-                    Text("好きなこと・タグ").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink).padding(.top, 8)
+                    Text("共通点タグ").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
                     FlowTags(tags: partner.profile.tags, highlighted: false)
                 }
                 .padding(16)
@@ -32,7 +30,7 @@ struct PartnerProfileView: View {
                 .kitCard()
                 .padding(.top, 16)
 
-                Text("プロフィールはサンプルです（仮実装）")
+                Text("ひとことは本人の端末にだけ保存されます。")
                     .font(.system(size: 12)).foregroundColor(Theme.sub)
                     .padding(.top, 16)
             }
@@ -49,14 +47,22 @@ struct PartnerProfileView: View {
 struct ProfileHeaderCard: View {
     var name: String
     var level: Int?
-    var profile: SampleProfile
+    var profile: ProfileFields
+    var showsLocalDetails = false
 
     var body: some View {
         HStack(spacing: 16) {
             AvatarView(name: name, size: 64, inverse: true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 22, weight: .bold))
-                Text("\(profile.faculty) \(profile.grade)").font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
+                let affiliation = [profile.faculty, profile.grade].filter { !$0.isEmpty }.joined(separator: " ")
+                if !affiliation.isEmpty {
+                    Text(affiliation).font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
+                }
+                if showsLocalDetails {
+                    if !profile.bio.isEmpty { Text(profile.bio).font(.system(size: 14)) }
+                    if !profile.tags.isEmpty { FlowTags(tags: profile.tags, highlighted: false) }
+                }
                 if let level {
                     Text("Lv.\(level)").font(.num(14, weight: .semibold)).foregroundColor(.white.opacity(0.85))
                 }
@@ -77,8 +83,8 @@ struct FlowTags: View {
 
     var body: some View {
         FlowLayout(spacing: 8) {
-            ForEach(tags, id: \.self) { t in
-                Text(t)
+            ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
+                Text(tag)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(highlighted ? .white : Theme.accent)
                     .padding(.horizontal, 12).padding(.vertical, 6)

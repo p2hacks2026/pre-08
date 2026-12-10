@@ -11,19 +11,39 @@ final class AppServices: ObservableObject {
     let history: HistoryStore
     let demo: DemoStore
     let featureFlags: FeatureFlagsStore
-    let samples = SampleData.self
+    private let players: PlayerStore
+
+    var profileFields: ProfileFields { (try? loadProfile()) ?? ProfileFields() }
+
+    func loadProfile() throws -> ProfileFields {
+        if let player = try players.player() { return player.profileFields }
+        return ProfileFields(sharedProfile: SampleData.profile(for: displayNickname))
+    }
+
+    func saveProfile(_ fields: ProfileFields) throws -> ProfileFields {
+        if device == nil {
+            _ = try fields.validated()
+            try players.loadOrCreate(nickname: displayNickname)
+        }
+        let saved = try players.updateProfile(fields)
+        device?.service.publishNickname()
+        objectWillChange.send()
+        return saved
+    }
     private let device: QuestController?
     private var subscriptions: Set<AnyCancellable> = []
 
     init(backend: Backend, directory: URL) {
         let store = StoreResultSink(directory: directory)
+        players = store.players
         ranking = store.ranking
         history = store.history
         demo = store.demo
         featureFlags = store.flags
         switch backend {
         case .mock:
-            let mock = MockQuestController()
+            let nickname = (try? store.players.player())?.nickname ?? ""
+            let mock = MockQuestController(nickname: nickname)
             quest = mock
             device = nil
             mock.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -42,7 +62,8 @@ final class AppServices: ObservableObject {
     convenience init(backend: Backend) throws {
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                appropriateFor: nil, create: false)
-        self.init(backend: backend, directory: root.appendingPathComponent("Akikomaru", isDirectory: true))
+        let directoryName = backend == .mock ? "AkikomaruMock" : "Akikomaru"
+        self.init(backend: backend, directory: root.appendingPathComponent(directoryName, isDirectory: true))
     }
 
     // 実機試験画面（DebugQuestView）が試験用の操作に使う。

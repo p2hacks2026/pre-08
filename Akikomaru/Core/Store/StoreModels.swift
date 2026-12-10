@@ -3,8 +3,13 @@ import Foundation
 public struct Player: Codable, Equatable, Sendable {
     public let id: PlayerID
     public let nickname: String
-    public let profile: [String: String]
+    public internal(set) var profile: [String: String]
     public internal(set) var totalXP: Int
+    var profileBio: String?
+
+    public var profileFields: ProfileFields {
+        ProfileFields(sharedProfile: profile, bio: profileBio ?? "")
+    }
 
     public var level: Int { Scoring.level(for: totalXP) }
 
