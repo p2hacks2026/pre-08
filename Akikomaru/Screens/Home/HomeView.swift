@@ -28,6 +28,7 @@ struct HomeView: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
+                questCard(info, now: now).padding(.top, 24)
                 weatherCard(now: now).padding(.top, 16)
                 classPeriodsCard(now: now)
                 if let assignment = SampleData.nearestAssignment(now: now) {
@@ -41,7 +42,6 @@ struct HomeView: View {
                         .kitCard()
                         .padding(.top, 16)
                 }
-                questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
                     attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
                                                             demoReadFailed: demoReadFailed))
@@ -163,10 +163,10 @@ struct HomeView: View {
         let upcoming = forecast?.upcoming(from: now) ?? []
         let hours = upcoming.isEmpty ? Array(forecast?.hours.suffix(5) ?? []) : upcoming
 
-        return VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("函館の天気")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Theme.ink)
                 if upcoming.isEmpty || services.weather.lastFailed {
                     Text("天気を取得できません")
@@ -174,7 +174,7 @@ struct HomeView: View {
                         .foregroundColor(Theme.sub)
                 }
                 if let forecast, !hours.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .top, spacing: 4) {
                         ForEach(hours, id: \.time) { hour in
                             weatherHour(hour)
                         }
@@ -185,7 +185,8 @@ struct HomeView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .kitCard()
 
             HStack(spacing: 8) {
@@ -203,20 +204,20 @@ struct HomeView: View {
             return String(format: "%.0f°", rounded == 0 ? 0 : rounded)
         } ?? "—"
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 2) {
             Text(JST.format(hour.time, "H時"))
                 .foregroundColor(Theme.sub)
             Image(systemName: WeatherCode.symbol(hour.code))
-                .font(.system(size: 18))
+                .font(.system(size: 15))
                 .accessibilityLabel(Text(WeatherCode.label(hour.code)))
             Text(temperature)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
             if let probability = hour.precipitationProbability {
                 Text("\(probability)%")
                     .foregroundColor(Theme.sub)
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: 11))
         .foregroundColor(Theme.ink)
         .frame(maxWidth: .infinity)
     }
