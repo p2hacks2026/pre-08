@@ -56,8 +56,7 @@ struct InboxView: View {
                             if i < items.count - 1 { Divider().overlay(Theme.line) }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .kitCard()
+                    // カードには乗せず、背景の上に区切り線で並べる
                 }
                 Text("スマホの通知としては届きません。アプリを開いたときにここで確認できます。")
                     .font(.system(size: 12)).foregroundColor(Theme.sub)
