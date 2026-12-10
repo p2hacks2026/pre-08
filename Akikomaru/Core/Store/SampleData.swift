@@ -13,19 +13,20 @@ public struct SampleAssignment: Hashable {
 }
 
 public enum SampleData {
+    /// 課題・テストのサンプル（仮実装）。締切は固定の日付（JST 23:59）なので、日がたつと次のものに切り替わる。
     public static func assignments(now: Date) -> [SampleAssignment] {
         let calendar = Schedule.jstCalendar
-        let today = calendar.startOfDay(for: now)
-        let samples: [(days: Int, kind: SampleAssignment.Kind, course: String, title: String)] = [
-            (1, .assignment, "情報表現基礎", "レポート2"),
-            (3, .exam, "解析学II", "中間テスト"),
-            (5, .assignment, "プログラミング基礎", "演習7")
+        let samples: [(month: Int, day: Int, kind: SampleAssignment.Kind, course: String, title: String)] = [
+            (12, 11, .assignment, "情報表現基礎", "レポート2"),
+            (12, 14, .exam, "解析学II", "中間テスト"),
+            (12, 16, .assignment, "プログラミング基礎", "演習7"),
+            (12, 21, .exam, "英語", "小テスト"),
+            (1, 15, .exam, "数学総合演習", "期末テスト")
         ]
         return samples.compactMap { sample in
-            guard let day = calendar.date(byAdding: .day, value: sample.days, to: today),
-                  let dueAt = calendar.date(bySettingHour: 23, minute: 59, second: 0, of: day) else {
-                return nil
-            }
+            let year = sample.month == 12 ? 2026 : 2027
+            guard let dueAt = calendar.date(from: DateComponents(year: year, month: sample.month, day: sample.day,
+                                                                 hour: 23, minute: 59)) else { return nil }
             return SampleAssignment(kind: sample.kind, course: sample.course, title: sample.title, dueAt: dueAt)
         }
     }

@@ -32,6 +32,14 @@ struct HomeView: View {
                 classPeriodsCard(now: now)
                 if let assignment = SampleData.nearestAssignment(now: now) {
                     assignmentCard(assignment, now: now).padding(.top, 16)
+                } else {
+                    Text("締切が近い課題・テストはありません")
+                        .font(.system(size: 14))
+                        .foregroundColor(Theme.sub)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .kitCard()
+                        .padding(.top, 16)
                 }
                 questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
