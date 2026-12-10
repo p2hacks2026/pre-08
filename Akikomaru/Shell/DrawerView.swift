@@ -68,10 +68,7 @@ struct DrawerView: View {
                         group("記録") {
                             item("clock.arrow.circlepath", "履歴とポイントの内訳") { go(.home, .history) }
                             item("rosette", "実績と報酬") { go(.profile, .achievements) }
-                        }
-                        group("みんなで") {
-                            item("questionmark.bubble", "未来大知恵袋") { go(.chiebukuro, nil) }
-                            item("bell", "お知らせ") { go(.home, .inbox) }
+                            item("text.bubble", "質問箱の回答履歴") { go(.chiebukuro, .answerHistory) }
                         }
                         group("設定") {
                             item("bell", "通知と参加予約") { go(.home, .notifications) }

@@ -55,7 +55,7 @@ struct OnboardingView: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 2 : 1)
                         )
-                    Text("ほかの参加者の画面に出ます。あとから変えられません（プロトタイプ）。")
+                    Text("ほかの参加者の画面に出ます。あとからプロフィール設定で変えられます。")
                         .font(.system(size: 12))
                         .foregroundColor(Theme.sub)
                 }

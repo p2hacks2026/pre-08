@@ -8,11 +8,16 @@ struct ProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: services.profileFields, showsLocalDetails: true)
+                let profile = services.profileFields
+                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: profile)
 
-                PrimaryButton(title: "プロフィールを編集する", systemImage: "pencil", variant: .secondary) {
-                    chrome.push(.profileSettings)
+                // いまのプロフィールをかんたんに出す（押すとプロフィール設定）
+                NavigationLink(value: Route.profileSettings) {
+                    ProfileSummaryCard(profile: profile,
+                                       expertise: (try? services.questionBoard.expertiseTags()) ?? [])
                 }
+                .buttonStyle(.tap)
+                .accessibilityHint("プロフィール設定を開きます")
                 .padding(.top, 16)
 
                 if let info = levelInfo {
@@ -65,21 +70,21 @@ struct ProfileView: View {
 }
 
 /// S17 プロフィール設定（F12）。
+/// ニックネーム、所属、ひとこと、共通点（選択式）、得意分野（学業系から選択）。
 struct ProfileSettingsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
-    private struct TagDraft: Identifiable {
-        let id = UUID()
-        var text: String
-    }
 
+    @State private var nickname = ""
     @State private var fields = ProfileFields()
-    @State private var tags: [TagDraft] = []
+    @State private var tags: [String] = []
+    @State private var expertise: [String] = []
     @State private var showOnRanking = true
     @State private var loaded = false
     @State private var error: String?
 
-    private var hasRoomForTag: Bool { tags.count < Rules.maximumProfileTags }
+    /// 選択肢にない以前の自由記述のタグ。外すまで残す
+    private var legacyTags: [String] { tags.filter { InterestCatalog.genre(of: $0) == nil } }
 
     var body: some View {
         ScrollView {
@@ -87,7 +92,7 @@ struct ProfileSettingsView: View {
                 HStack {
                     Spacer()
                     VStack(spacing: 8) {
-                        AvatarView(name: services.displayNickname, size: 80)
+                        AvatarView(name: nickname.isEmpty ? services.displayNickname : nickname, size: 80)
                         Button("アイコンを変える") { chrome.toast("プロトタイプでは変えられません") }
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(Theme.accent)
@@ -95,7 +100,13 @@ struct ProfileSettingsView: View {
                     Spacer()
                 }
 
-                DetailList(rows: [.init(label: "ニックネーム", value: services.displayNickname)])
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ニックネーム（最大\(Rules.maximumNicknameLength)文字）").font(.subheadline)
+                    TextField("例: しんのすけ", text: $nickname)
+                        .textFieldStyle(.roundedBorder)
+                    Text("ほかの参加者の画面とランキングに出ます。回に参加しているあいだは変えられません。")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("学部").font(.subheadline)
@@ -114,31 +125,26 @@ struct ProfileSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("共通点タグ（1つ最大\(Rules.maximumProfileTagLength)文字）").font(.subheadline)
-                    ForEach($tags) { $tag in
-                        let id = tag.id
-                        HStack {
-                            TextField("タグ", text: $tag.text)
-                                .textFieldStyle(.roundedBorder)
-                            Button(role: .destructive) {
-                                tags.removeAll { $0.id == id }
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .accessibilityLabel("タグを削除")
-                        }
-                    }
-                    Button {
-                        tags.append(TagDraft(text: ""))
-                    } label: {
-                        Label("タグを追加", systemImage: "plus")
-                    }
-                    .disabled(!hasRoomForTag)
-                    if !hasRoomForTag {
-                        Text("タグは最大\(Rules.maximumProfileTags)つです。追加するにはタグを削除してください。")
+                    Text("共通点（最大\(Rules.maximumProfileTags)つ）").font(.subheadline)
+                    Text("ジャンルを選んでから、あてはまるものをタップ。同じものを選んだ人と共通点になります。")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                    InterestPicker(genres: InterestCatalog.all, selection: $tags, limit: Rules.maximumProfileTags)
+                    if !legacyTags.isEmpty {
+                        Text("以前に書いたタグ：\(legacyTags.joined(separator: "、"))（上の×で外せます）")
                             .font(.footnote).foregroundColor(Theme.sub)
                     }
                 }
+                .padding(16)
+                .kitCard()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("得意分野（最大\(Self.maximumExpertise)つ）").font(.subheadline)
+                    Text("質問箱で、得意分野に合う質問を見つけやすくします。近くの人には送りません。")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                    InterestPicker(genres: InterestCatalog.academic, selection: $expertise, limit: Self.maximumExpertise)
+                }
+                .padding(16)
+                .kitCard()
 
                 Toggle(isOn: $showOnRanking) {
                     Text("ランキングに名前を出す").font(.system(size: 15)).foregroundColor(Theme.ink)
@@ -147,7 +153,7 @@ struct ProfileSettingsView: View {
                 .padding(16)
                 .kitCard()
 
-                Text("学部・コース・学年・タグを近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。")
+                Text("学部・コース・学年・共通点を近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。回の途中で保存した内容は、次の回から使われます。")
                     .font(.footnote).foregroundColor(Theme.sub)
 
                 if let error { Text(error).font(.footnote).foregroundColor(.red) }
@@ -165,8 +171,10 @@ struct ProfileSettingsView: View {
         .onAppear {
             guard !loaded else { return }
             do {
+                nickname = services.displayNickname
                 fields = try services.loadProfile()
-                tags = fields.tags.map { TagDraft(text: $0) }
+                tags = fields.tags
+                expertise = (try? services.questionBoard.expertiseTags()) ?? []
                 loaded = true
                 error = nil
             } catch {
@@ -175,18 +183,30 @@ struct ProfileSettingsView: View {
         }
     }
 
+    /// 質問箱の得意分野の上限（QuestionBoardService のタグの上限と同じ）
+    static let maximumExpertise = 8
+
     private func save() {
         do {
+            try services.saveNickname(nickname)
             var draft = fields
-            draft.tags = tags.map(\.text)
+            draft.tags = tags
             fields = try services.saveProfile(draft)
-            tags = fields.tags.map { TagDraft(text: $0) }
+            tags = fields.tags
+            try services.prepareBoardPlayer()
+            try services.questionBoard.setExpertiseTags(expertise)
             error = nil
             chrome.toast("プロフィールを保存しました")
+        } catch PlayerStore.NicknameError.empty {
+            error = "ニックネームを入れてください。"
+        } catch PlayerStore.NicknameError.tooLong {
+            error = "ニックネームは\(Rules.maximumNicknameLength)文字以内で入力してください。"
+        } catch AppServices.RenameError.busy {
+            error = "回に参加しているあいだは、ニックネームを変えられません。"
         } catch ProfileFields.ValidationError.tooManyTags {
-            error = "タグは最大\(Rules.maximumProfileTags)つです。"
+            error = "共通点は最大\(Rules.maximumProfileTags)つです。"
         } catch ProfileFields.ValidationError.tagTooLong {
-            error = "タグは1つ\(Rules.maximumProfileTagLength)文字以内で入力してください。"
+            error = "共通点は1つ\(Rules.maximumProfileTagLength)文字以内です。"
         } catch ProfileFields.ValidationError.bioTooLong {
             error = "ひとことは\(Rules.maximumProfileBioLength)文字以内で入力してください。"
         } catch {

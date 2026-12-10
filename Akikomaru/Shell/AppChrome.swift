@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 下のタブ（Web版デモの4つに、未来大知恵袋を足した5つ）
+/// 下のタブ（Web版デモの4つに、質問箱を足した5つ）
 enum AppTab: String, CaseIterable, Identifiable {
     case home, chiebukuro, host, ranking, profile
 
@@ -10,7 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "ホーム"
         case .host: return "募集"
-        case .chiebukuro: return "知恵袋"
+        case .chiebukuro: return "質問箱！（仮）"
         case .ranking: return "ランキング"
         case .profile: return "プロフィール"
         }
@@ -20,7 +20,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house"
         case .host: return "megaphone"
-        case .chiebukuro: return "questionmark.bubble"
+        case .chiebukuro: return "exclamationmark.square"
         case .ranking: return "trophy"
         case .profile: return "person"
         }
@@ -30,7 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "あきこまーる！"
         case .host: return "ホストの掲示板"
-        case .chiebukuro: return "未来大知恵袋"
+        case .chiebukuro: return "質問箱！（仮）"
         case .ranking: return "ランキング"
         case .profile: return "プロフィール"
         }
@@ -49,7 +49,9 @@ enum Route: Hashable {
     case demoSettings          // S20
     case inbox                 // お知らせ（右上のベル）
     case question(UUID)        // 知恵袋の質問の詳細
-    case askQuestion           // 知恵袋に質問する
+    case askQuestion           // 質問箱に質問する
+    case answerHistory         // 質問箱で自分が回答した履歴（メニューからだけ開く）
+    case timetable             // 課題・時間割設定（仮）
 }
 
 /// タブ、画面の積み重ね、メニュー、トーストをまとめて持つ（見た目の状態だけ。ゲームの状態は持たない）

@@ -93,6 +93,8 @@ struct RouteView: View {
             case .inbox: InboxView()
             case .question(let id): QuestionDetailView(questionID: id)
             case .askQuestion: AskQuestionView()
+            case .answerHistory: AnswerHistoryView()
+            case .timetable: TimetableSettingsView().navigationTitle("課題・時間割設定")
             }
         }
         .kitNavigationBar()
@@ -124,6 +126,8 @@ private struct BottomBar: View {
                             .font(.system(size: 20))
                         Text(t.title)
                             .font(.system(size: 11, weight: active ? .semibold : .regular))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Circle()
                             .fill(active ? Theme.accent : .clear)
                             .frame(width: 4, height: 4)
