@@ -28,6 +28,7 @@ struct HomeView: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
+                classPeriodsCard(now: now)
                 questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
                     attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
@@ -36,6 +37,7 @@ struct HomeView: View {
                 }
                 todaySection(info, now: now).padding(.top, 32)
                 hostEntry.padding(.top, 32)
+                hopeEntry.padding(.top, 16)
                 chiebukuroEntry.padding(.top, 16)
                 chiebukuroPreviews
                 demoEntry.padding(.top, 16)
@@ -143,6 +145,34 @@ struct HomeView: View {
             }
             .buttonStyle(.tap)
             .accessibilityLabel("プロフィール")
+        }
+    }
+
+    private func classPeriodsCard(now: Date) -> some View {
+        let message: String?
+        switch ClassPeriods.status(at: now) {
+        case .inPeriod(let number, let endsAt):
+            let minutes = Int((endsAt.timeIntervalSince(now) / 60).rounded(.up))
+            message = "\(number)限が終わるまで あと\(minutes)分"
+        case .beforePeriod(let number, let startsAt):
+            let minutes = Int((startsAt.timeIntervalSince(now) / 60).rounded(.up))
+            message = "次は\(number)限（\(JST.time(startsAt))〜）まで あと\(minutes)分"
+        case .finished:
+            message = "本日の授業は終了しました"
+        case .noClasses:
+            message = nil
+        }
+
+        return Group {
+            if let message {
+                Label(message, systemImage: "clock")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .kitCard()
+                    .padding(.top, 16)
+            }
         }
     }
 
@@ -351,6 +381,21 @@ struct HomeView: View {
                     Text("ホストモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
                     Text("ごはん・勉強・遊びの仲間を募集する").font(.system(size: 13)).foregroundColor(Theme.sub)
                 }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
+    }
+
+    private var hopeEntry: some View {
+        Link(destination: Rules.hopeURL) {
+            HStack(spacing: 16) {
+                Label("HOPE を開く", systemImage: "safari")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.ink)
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(Theme.faint)
             }
