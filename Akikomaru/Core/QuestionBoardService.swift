@@ -96,16 +96,13 @@ final class QuestionBoardService {
     func expertiseGenres() throws -> [String] {
         let player = try requirePlayer()
         let data = try store.load()
-        let answeredIDs = answeredQuestionIDs(in: data, by: player.id)
-        let answered = projection(data).questions.filter { answeredIDs.contains($0.id) }
+        let answered = answeredQuestions(in: projection(data).questions, by: player.id)
         return expertiseGenres(answered: answered, saved: data.expertiseTags)
     }
 
-    private func answeredQuestionIDs(in data: BoardState, by playerID: PlayerID) -> Set<UUID> {
-        Set(data.records.values.compactMap { record in
-            guard case .answer(let answer) = record, answer.authorID == playerID else { return nil }
-            return answer.questionID
-        })
+    /// 自分の回答が表示されている質問だけを数える（解決後・期限後に届いた回答は表示されないので数えない）。
+    private func answeredQuestions(in questions: [BoardQuestionDetail], by playerID: PlayerID) -> [BoardQuestionDetail] {
+        questions.filter { detail in detail.answers.contains { $0.authorID == playerID } }
     }
 
     private func expertiseGenres(answered: [BoardQuestionDetail], saved: [String]) -> [String] {
@@ -140,8 +137,7 @@ final class QuestionBoardService {
         let mine = questions.lazy.filter { $0.question.authorID == player.id }.compactMap { detail in
             detail.answers.last.map { BoardHomePreview.AnsweredQuestion(question: detail.question, answer: $0) }
         }.first
-        let answeredIDs = answeredQuestionIDs(in: data, by: player.id)
-        let answered = questions.filter { answeredIDs.contains($0.id) }
+        let answered = answeredQuestions(in: questions, by: player.id)
         let expertise = Set(expertiseGenres(answered: answered, saved: data.expertiseTags).map(BoardInput.normalized))
         let experience = Set(answered.flatMap { $0.question.tags }.map(BoardInput.normalized))
         let candidates = questions.filter {

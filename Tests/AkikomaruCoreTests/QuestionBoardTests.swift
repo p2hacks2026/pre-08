@@ -345,6 +345,7 @@ final class QuestionBoardTests: XCTestCase {
             var draft = QuestionDraft(title: "解決済み", body: "本文", tags: tags)
             let id = try author.postQuestion(draft: &draft)
             try board.postAnswer(questionID: id, body: "回答")
+            clock.date = clock.date.addingTimeInterval(1)
             try author.markResolved(questionID: id)
         }
 
@@ -355,10 +356,26 @@ final class QuestionBoardTests: XCTestCase {
         draft = QuestionDraft(title: "別の人が回答", body: "本文", tags: ["英語・語学"])
         let other = try author.postQuestion(draft: &draft)
         try someoneElse.postAnswer(questionID: other, body: "回答")
+        clock.date = clock.date.addingTimeInterval(1)
         try author.markResolved(questionID: other)
 
         try board.setExpertiseTags(["数学", "旧設定"])
         XCTAssertEqual(try board.expertiseGenres(), ["プログラミング", "数学", "旧設定"])
+    }
+
+    @MainActor
+    func testExpertiseGenresIgnoresAnswersHiddenByResolution() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+
+        var draft = QuestionDraft(title: "同時刻に解決", body: "本文", tags: ["数学"])
+        let id = try author.postQuestion(draft: &draft)
+        try board.postAnswer(questionID: id, body: "回答")
+        // 解決と同じ時刻の回答は表示されないので、得意分野にも数えない
+        try author.markResolved(questionID: id)
+
+        XCTAssertEqual(try board.expertiseGenres(), [])
     }
 
     @MainActor
@@ -376,6 +393,7 @@ final class QuestionBoardTests: XCTestCase {
 
         let resolved = try post("数学")
         try board.postAnswer(questionID: resolved, body: "回答")
+        clock.date = clock.date.addingTimeInterval(1)
         try author.markResolved(questionID: resolved)
         let open = try post("プログラミング")
         try board.postAnswer(questionID: open, body: "回答")
