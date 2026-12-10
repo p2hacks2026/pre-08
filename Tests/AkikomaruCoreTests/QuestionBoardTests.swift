@@ -281,6 +281,8 @@ final class QuestionBoardTests: XCTestCase {
         receiver.tick(uptime: 0)
         sender.tick(uptime: 1)
         receiver.tick(uptime: 1)
+        // 最後の確認応答を受けた送信側は、次の tick で送るものが無いと確かめてから synced になる。
+        sender.tick(uptime: 2)
         XCTAssertEqual(try receiver.questions().filter { $0.id != id }.count, 12)
         XCTAssertEqual(sender.syncStatus, .synced)
         XCTAssertEqual(receiver.syncStatus, .synced)
