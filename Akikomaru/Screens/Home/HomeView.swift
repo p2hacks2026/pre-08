@@ -30,6 +30,9 @@ struct HomeView: View {
                 greeting(info, now: now)
                 weatherCard(now: now).padding(.top, 16)
                 classPeriodsCard(now: now)
+                if let assignment = SampleData.nearestAssignment(now: now) {
+                    assignmentCard(assignment, now: now).padding(.top, 16)
+                }
                 questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
                     attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
@@ -235,6 +238,43 @@ struct HomeView: View {
                     .padding(.top, 16)
             }
         }
+    }
+
+    private func assignmentCard(_ assignment: SampleAssignment, now: Date) -> some View {
+        let seconds = Int(assignment.dueAt.timeIntervalSince(now))
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3_600
+        let remaining = days > 0 ? "\(days)日\(hours)時間" : JST.duration(seconds)
+
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Chip(text: assignment.kind == .assignment ? "課題" : "テスト")
+                Spacer()
+                Text("サンプル")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.sub)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(assignment.course)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(Theme.sub)
+                Text(assignment.title)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("締切 \(JST.format(assignment.dueAt, "M月d日(E) HH:mm"))", systemImage: "clock")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.sub)
+                Text("あと\(remaining)")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(Theme.accent)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 288, alignment: .topLeading)
+        .kitCard()
     }
 
     // MARK: - リアルタイムクエスト
