@@ -31,6 +31,8 @@ struct HomeView: View {
                 // 授業の残り時間 → リアルタイムクエスト をいちばん上に置く
                 classPeriodsCard(now: now)
                 questCard(info, now: now).padding(.top, 16)
+                // 「今日／明日の開催」はリアルタイムクエストのすぐ下
+                todaySection(info, now: now).padding(.top, 24)
                 if let assignment = SampleData.nearestAssignment(now: now) {
                     assignmentCard(assignment, now: now).padding(.top, 16)
                 } else {
@@ -47,8 +49,7 @@ struct HomeView: View {
                                                             demoReadFailed: demoReadFailed))
                         .padding(.top, 16)
                 }
-                todaySection(info, now: now).padding(.top, 32)
-                // 新しい回答は「〜の開催」の下、課題・時間割設定の上
+                // 新しい回答は課題・時間割設定の上
                 if let answer = newAnswer {
                     newAnswerCard(answer).padding(.top, 24)
                 }
