@@ -146,7 +146,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(JST.dayHeader(now)).font(.system(size: 14)).foregroundColor(Theme.sub)
                 Text("こんにちは、\(services.displayNickname)さん")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundColor(Theme.ink)
                     .lineLimit(2)
                 Text("次のリアルタイムクエストは\(JST.relativeDay(info.nextStartAt, now: now)) \(JST.time(info.nextStartAt))から")
