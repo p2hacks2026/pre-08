@@ -94,7 +94,6 @@ enum QuestionBoardError: Error, Equatable {
     case questionNotFound
     case repliesClosed
     case notQuestionAuthor
-    case invalidRecord
 }
 
 enum BoardInput {
@@ -184,12 +183,16 @@ struct QuestionBoardStore {
         try file.update(defaultValue: BoardState(), change)
     }
 
-    func importRecords(_ records: [BoardRecord]) throws -> Bool {
+    func importRecords(_ records: [BoardRecord]) throws -> (changed: Bool, rejectedIDs: [UUID]) {
         try update { state in
             var changed = false
+            var rejectedIDs: [UUID] = []
             for record in records {
                 if let previous = state.records[record.id] {
-                    guard previous == record else { throw QuestionBoardError.invalidRecord }
+                    guard previous == record else {
+                        rejectedIDs.append(record.id)
+                        continue
+                    }
                 } else {
                     state.records[record.id] = record
                     changed = true
@@ -197,7 +200,7 @@ struct QuestionBoardStore {
                 // 受信元が保存済みの記録を送ってきたので、そこへの到達は確認できた。
                 state.awaitingDelivery.remove(record.id)
             }
-            return changed
+            return (changed, rejectedIDs)
         }
     }
 }

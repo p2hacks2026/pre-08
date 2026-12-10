@@ -461,7 +461,7 @@ final class ParticipantService: ObservableObject {
     private func tick() {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
-        questionBoard?.tick(uptime: uptime)
+        questionBoard?.tick(uptime: uptime, sendingPaused: joined != nil || isBusy)
         finishAnnouncement(at: uptime)
         if hosting != nil, hostingOccurrence == nil, uptime - hostingSentAt >= Rules.manualAckWindow {
             finishHosting(now: Date())
@@ -643,7 +643,14 @@ final class ParticipantService: ObservableObject {
         case let .questionBoard(payload):
             guard message.sessionID == PeerMessage.lobbyID,
                   peers[sender]?.questionBoardVersion == BoardSyncMessage.version else { return }
-            questionBoard?.sync.receive(payload, from: sender)
+            if let sync = questionBoard?.sync {
+                sync.receive(payload, from: sender)
+                let rejected = sync.rejectedRecordIDs
+                if !rejected.isEmpty {
+                    let ids = rejected.map(\.uuidString).joined(separator: ", ")
+                    log("掲示板の受信で除外した記録（\(rejected.count)件） \(ids)")
+                }
+            }
             return
         case let .startAnnounce(candidate):
             // 予告を聞いた端末は、自分が知るいちばん小さいIDの候補だけを待つ。

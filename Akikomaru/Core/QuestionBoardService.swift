@@ -132,8 +132,8 @@ final class QuestionBoardService {
         if changed { onChange?() }
     }
 
-    func tick(uptime: TimeInterval) {
-        sync.tick(uptime: uptime)
+    func tick(uptime: TimeInterval, sendingPaused: Bool = false) {
+        sync.tick(uptime: uptime, sendingPaused: sendingPaused)
         if let nextExpiration, now() >= nextExpiration {
             self.nextExpiration = nil
             onChange?()

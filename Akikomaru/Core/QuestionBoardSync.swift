@@ -49,6 +49,7 @@ final class QuestionBoardSync {
     weak var transport: (any QuestionBoardTransport)?
     var onChange: (() -> Void)?
     private(set) var status = BoardSyncStatus.offline
+    private(set) var rejectedRecordIDs: [UUID] = []
 
     init(store: QuestionBoardStore) {
         self.store = store
@@ -81,17 +82,27 @@ final class QuestionBoardSync {
     }
 
     func receive(_ message: BoardSyncMessage, from peerID: PlayerID) {
+        rejectedRecordIDs = []
         guard peers[peerID] != nil else { return }
         do {
             switch message {
             case let .batch(id, records, isLast):
-                guard records.count <= Self.batchSize, records.allSatisfy(Self.isValid) else { return }
-                let changed = try store.importRecords(records)
+                guard records.count <= Self.batchSize else { return }
+                var validRecords: [BoardRecord] = []
+                for record in records {
+                    if Self.isValid(record) {
+                        validRecords.append(record)
+                    } else {
+                        rejectedRecordIDs.append(record.id)
+                    }
+                }
+                let imported = try store.importRecords(validRecords)
+                rejectedRecordIDs.append(contentsOf: imported.rejectedIDs)
                 storageFailed = false
                 peers[peerID]?.known.formUnion(records.map(\.id))
                 peers[peerID]?.received = isLast
                 transport?.sendQuestionBoard(.acknowledgement(id), to: peerID)
-                if changed { onChange?() }
+                if imported.changed { onChange?() }
             case .acknowledgement(let id):
                 guard let transfer = peers[peerID]?.outstanding, transfer.id == id else { return }
                 let delivered = Set(transfer.records.map(\.id))
@@ -112,8 +123,8 @@ final class QuestionBoardSync {
         updateStatus()
     }
 
-    func tick(uptime: TimeInterval) {
-        guard let transport, !peers.isEmpty else { return }
+    func tick(uptime: TimeInterval, sendingPaused: Bool = false) {
+        guard !sendingPaused, let transport, !peers.isEmpty else { return }
         let retry = peers.compactMap { id, peer -> (PlayerID, Transfer)? in
             guard var transfer = peer.outstanding, uptime - transfer.sentAt >= Self.retryDelay else { return nil }
             transfer.sentAt = uptime

@@ -175,6 +175,88 @@ final class QuestionBoardTests: XCTestCase {
     }
 
     @MainActor
+    func testConflictingRecordDoesNotBlockLaterBatches() async throws {
+        try assertSyncContinuesAfterRejectingRecord(title: "異なる内容", existingTitle: "保存済み")
+    }
+
+    @MainActor
+    func testInvalidRecordDoesNotBlockLaterBatches() async throws {
+        try assertSyncContinuesAfterRejectingRecord(title: " ", existingTitle: nil)
+    }
+
+    @MainActor
+    func testPausedSyncSendsAcknowledgementsAndResumesBatchRetries() async throws {
+        let (board, _) = try makeBoard(name: "質問者")
+        let link = TestTransport(id: try XCTUnwrap(board.currentPlayerID))
+        let peer = UUID()
+        board.sync.transport = link
+        board.sync.connection(peer, connected: true)
+
+        board.tick(uptime: 0, sendingPaused: true)
+        XCTAssertTrue(link.sentMessages.isEmpty)
+        let incomingID = UUID()
+        board.sync.receive(.batch(id: incomingID, records: [], isLast: true), from: peer)
+        XCTAssertEqual(link.sentMessages, [.acknowledgement(incomingID)])
+
+        board.tick(uptime: 1)
+        guard case .batch? = link.sentMessages.last else {
+            return XCTFail("Expected an outgoing batch after resuming")
+        }
+        let sent = link.sentMessages
+        board.tick(uptime: 10, sendingPaused: true)
+        XCTAssertEqual(link.sentMessages, sent)
+        board.tick(uptime: 11)
+        XCTAssertEqual(link.sentMessages, sent + Array(sent.suffix(1)))
+    }
+
+    @MainActor
+    private func assertSyncContinuesAfterRejectingRecord(title: String, existingTitle: String?) throws {
+        let clock = TestClock()
+        let (sender, senderDirectory) = try makeBoard(name: "送信側", clock: clock)
+        let (receiver, receiverDirectory) = try makeBoard(name: "受信側", clock: clock)
+        let senderLink = TestTransport(id: try XCTUnwrap(sender.currentPlayerID))
+        let receiverLink = TestTransport(id: try XCTUnwrap(receiver.currentPlayerID))
+        sender.sync.transport = senderLink
+        receiver.sync.transport = receiverLink
+
+        // UUID順で最初のバッチに入る記録を用意する。
+        let id = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+        func question(title: String) -> BoardRecord {
+            .question(BoardQuestion(id: id, authorID: senderLink.id, authorName: "送信側",
+                                    title: title, body: "本文", tags: [], createdAt: clock.date))
+        }
+        try QuestionBoardStore(directory: senderDirectory).update {
+            $0.records[id] = question(title: title)
+        }
+        if let existingTitle {
+            try QuestionBoardStore(directory: receiverDirectory).update {
+                $0.records[id] = question(title: existingTitle)
+            }
+        }
+        for index in 1...12 {
+            var draft = QuestionDraft(title: "質問\(index)", body: "本文")
+            try sender.postQuestion(draft: &draft)
+        }
+
+        connect(sender, senderLink, receiver, receiverLink)
+        sender.tick(uptime: 0)
+        guard case let .batch(batchID, _, false)? = senderLink.sentMessages.first else {
+            return XCTFail("Expected a non-final first batch")
+        }
+        XCTAssertEqual(receiverLink.sentMessages, [.acknowledgement(batchID)])
+        XCTAssertEqual(receiver.sync.rejectedRecordIDs, [id])
+        XCTAssertEqual(try receiver.detail(questionID: id)?.question.title, existingTitle)
+        XCTAssertEqual(try receiver.questions().filter { $0.id != id }.count, 11)
+
+        receiver.tick(uptime: 0)
+        sender.tick(uptime: 1)
+        receiver.tick(uptime: 1)
+        XCTAssertEqual(try receiver.questions().filter { $0.id != id }.count, 12)
+        XCTAssertEqual(sender.syncStatus, .synced)
+        XCTAssertEqual(receiver.syncStatus, .synced)
+    }
+
+    @MainActor
     func testHomePreviewUsesOwnerAndSavedExpertise() async throws {
         let clock = TestClock()
         let (board, directory) = try makeBoard(name: "同じ表示名", clock: clock)
@@ -246,10 +328,12 @@ private final class TestTransport: QuestionBoardTransport {
     let id: PlayerID
     weak var receiver: QuestionBoardSync?
     var dropAcknowledgements = false
+    private(set) var sentMessages: [BoardSyncMessage] = []
 
     init(id: PlayerID) { self.id = id }
 
     func sendQuestionBoard(_ message: BoardSyncMessage, to peer: PlayerID) {
+        sentMessages.append(message)
         if dropAcknowledgements, case .acknowledgement = message { return }
         receiver?.receive(message, from: id)
     }
