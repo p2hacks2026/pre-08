@@ -396,6 +396,7 @@ final class QuestController: ObservableObject, QuestControlling {
                               total: value.total, levelBefore: value.levelBefore, levelAfter: value.levelAfter,
                               partners: value.partners, isProvisional: entry.provisional,
                               myProfile: entry.result.session.participants.first { $0.id == service.playerID }?.profile))
+        service.didShowLocalResult(for: session)
     }
 
     @discardableResult

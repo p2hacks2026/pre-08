@@ -27,6 +27,7 @@ final class AppServices: ObservableObject {
     let history: HistoryStore
     let demo: DemoStore
     let featureFlags: FeatureFlagsStore
+    let questionBoard: QuestionBoardService
     private let players: PlayerStore
 
     var profileFields: ProfileFields { (try? loadProfile()) ?? ProfileFields() }
@@ -57,6 +58,7 @@ final class AppServices: ObservableObject {
         demo = store.demo
         attendance = AttendanceStore(directory: directory)
         featureFlags = store.flags
+        questionBoard = QuestionBoardService(directory: directory, loadPlayer: store.players.player)
         switch backend {
         case .mock:
             let nickname = (try? store.players.player())?.nickname ?? ""
@@ -69,11 +71,14 @@ final class AppServices: ObservableObject {
             let controller = QuestController(store: store)
             quest = controller
             device = controller
+            controller.service.questionBoard = questionBoard
+            questionBoard.sync.transport = controller.service
             controller.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &subscriptions)
             controller.service.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &subscriptions)
         }
+        questionBoard.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
     convenience init(backend: Backend) throws {

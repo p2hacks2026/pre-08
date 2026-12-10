@@ -10,6 +10,7 @@ final class ParticipantService: ObservableObject {
         let text: String
     }
 
+    weak var questionBoard: QuestionBoardService?
     @Published var nickname = ""
     @Published var demo = false
     @Published private(set) var peers: [PlayerID: PeerMessage.Hello] = [:]
@@ -94,6 +95,7 @@ final class ParticipantService: ObservableObject {
         sessionID != nil || isAnnouncingStart || hosting != nil || ownSession != nil ||
             (joined == nil && choice.waitingFor != nil)
     }
+    private var hasShownLocalResult = false
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func enter(_ occurrence: Schedule.Occurrence) {
@@ -360,6 +362,7 @@ final class ParticipantService: ObservableObject {
         timer?.invalidate()
         timer = nil
         link.stop()
+        questionBoard?.sync.disconnectAll()
         peers.removeAll()
         receivedProfiles.removeAll()
         syncedPeers.removeAll()
@@ -469,9 +472,17 @@ final class ParticipantService: ObservableObject {
 
     func pauseForProvisionalResult() { stopPlaying() }
 
+    func didShowLocalResult(for session: String) {
+        guard sessionID == session else { return }
+        hasShownLocalResult = true
+    }
+
     private func tick() {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
+        questionBoard?.tick(uptime: uptime, sendingPaused: isBoardSendingPaused(
+            isParticipating: joined != nil || isBusy, hasShownResult: hasShownLocalResult
+        ))
         finishAnnouncement(at: uptime)
         if hosting != nil, hostingOccurrence == nil, uptime - hostingSentAt >= Rules.manualAckWindow {
             finishHosting(now: Date())
@@ -513,6 +524,7 @@ final class ParticipantService: ObservableObject {
                 service.connection(peer, connected: true, uptime: uptime, resend: false)
             }
         } else {
+            questionBoard?.sync.connection(peer, connected: false)
             syncedPeers.remove(peer)
             pendingLedger[peer] = nil
             if let hello = peers.removeValue(forKey: peer) {
@@ -579,7 +591,8 @@ final class ParticipantService: ObservableObject {
             : QuestFlow.profileForHello(sentProfile: sentProfile, inRound: inRound, loadProfile: loadProfile)
         sentProfile = profile
         let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) },
-                                      profile: profile, priorCompletions: priorCompletions)
+                                      profile: profile, priorCompletions: priorCompletions,
+                                      questionBoardVersion: questionBoard == nil ? nil : BoardSyncMessage.version)
         return PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello))
     }
 
@@ -627,6 +640,8 @@ final class ParticipantService: ObservableObject {
             peerSessions[sender] = message.sessionID
             peers[sender] = hello
             receivedProfiles[sender] = hello.profile
+            questionBoard?.sync.connection(sender, connected: hello.questionBoardVersion == BoardSyncMessage.version
+                                           && !hello.nickname.isEmpty)
             if isNew {
                 log("\(hello.nickname.isEmpty ? "名前未設定の端末" : hello.nickname) が接続")
                 if sender == host {
@@ -652,6 +667,18 @@ final class ParticipantService: ObservableObject {
         }
         guard sender == id || peers[sender] != nil else { return }
         switch message.body {
+        case let .questionBoard(payload):
+            guard message.sessionID == PeerMessage.lobbyID,
+                  peers[sender]?.questionBoardVersion == BoardSyncMessage.version else { return }
+            if let sync = questionBoard?.sync {
+                sync.receive(payload, from: sender)
+                let rejected = sync.rejectedRecordIDs
+                if !rejected.isEmpty {
+                    let ids = rejected.map(\.uuidString).joined(separator: ", ")
+                    log("掲示板の受信で除外した記録（\(rejected.count)件） \(ids)")
+                }
+            }
+            return
         case let .startAnnounce(candidate):
             // 予告を聞いた端末は、自分が知るいちばん小さいIDの候補だけを待つ。
             guard candidate == sender, message.sessionID == PeerMessage.lobbyID,
@@ -932,6 +959,7 @@ final class ParticipantService: ObservableObject {
     private func resetRound() {
         stopPlaying()
         sessionID = nil
+        hasShownLocalResult = false
         isQuestion = false
         host = nil
         members.removeAll()
@@ -953,5 +981,11 @@ final class ParticipantService: ObservableObject {
         case .gainedAsQuestion: return "？の得点"
         case .alreadyTouched: return "触れたことがある"
         }
+    }
+}
+
+extension ParticipantService: QuestionBoardTransport {
+    func sendQuestionBoard(_ message: BoardSyncMessage, to peer: PlayerID) {
+        send(.init(sessionID: PeerMessage.lobbyID, body: .questionBoard(message)), to: peer)
     }
 }
