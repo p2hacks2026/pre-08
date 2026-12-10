@@ -78,6 +78,7 @@ struct ProfileSettingsView: View {
     @State private var nickname = ""
     @State private var fields = ProfileFields()
     @State private var tags: [String] = []
+    @State private var details: [String: String] = [:]
     @State private var showOnRanking = true
     @State private var loaded = false
     @State private var error: String?
@@ -106,14 +107,11 @@ struct ProfileSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("学部").font(.subheadline)
-                    TextField("例: システム情報科学部", text: $fields.faculty)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.faculty, options: ProfileChoices.faculties)
                     Text("コース").font(.subheadline)
-                    TextField("例: 情報デザインコース", text: $fields.course)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.course, options: ProfileChoices.courses)
                     Text("学年").font(.subheadline)
-                    TextField("例: 2年", text: $fields.grade)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.grade, options: ProfileChoices.grades)
                     Text("ひとこと（最大\(Rules.maximumProfileBioLength)文字）").font(.subheadline)
                     TextField("ひとこと", text: $fields.bio, axis: .vertical)
                         .lineLimit(3...6)
@@ -126,7 +124,7 @@ struct ProfileSettingsView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(tags.indices, id: \.self) { index in
-                                    Chip(text: tags[index])
+                                    Chip(text: details[tags[index]].map { "\(tags[index])・\($0)" } ?? tags[index])
                                 }
                             }
                         }
@@ -171,6 +169,7 @@ struct ProfileSettingsView: View {
                     nickname = services.displayNickname
                 }
                 tags = profile.tags
+                details = profile.details
                 loaded = true
                 error = nil
             } catch {
@@ -183,9 +182,13 @@ struct ProfileSettingsView: View {
         do {
             try services.saveNickname(nickname)
             var draft = fields
-            draft.tags = try services.loadProfile().tags
+            // 共通点は「共通点を選ぶ」画面で保存した最新の内容を使う
+            let latest = try services.loadProfile()
+            draft.tags = latest.tags
+            draft.details = latest.details
             fields = try services.saveProfile(draft)
             tags = fields.tags
+            details = fields.details
             error = nil
             chrome.toast("プロフィールを保存しました")
         } catch PlayerStore.NicknameError.empty {
@@ -274,5 +277,34 @@ struct AchievementsView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("実績と報酬")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// プルダウンで1つ選ぶ欄（未選択も選べる）
+struct ChoiceField: View {
+    @Binding var selection: String
+    let options: [String]
+
+    var body: some View {
+        Menu {
+            Picker("", selection: $selection) {
+                Text("未選択").tag("")
+                ForEach(ProfileChoices.options(options, keeping: selection), id: \.self) { Text($0).tag($0) }
+            }
+        } label: {
+            HStack {
+                Text(selection.isEmpty ? "未選択" : selection)
+                    .foregroundColor(selection.isEmpty ? Theme.faint : Theme.ink)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.sub)
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
+        }
     }
 }

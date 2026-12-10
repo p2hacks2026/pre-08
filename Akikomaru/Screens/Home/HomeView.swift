@@ -51,7 +51,6 @@ struct HomeView: View {
                 timetableEntry.padding(.top, 32)
                 hopeEntry.padding(.top, 16)
                 chiebukuroPreviews
-                demoEntry.padding(.top, 16)
                 // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
                 levelSection(info).padding(.top, 32)
             }
@@ -256,34 +255,35 @@ struct HomeView: View {
         let hours = (seconds % 86_400) / 3_600
         let remaining = days > 0 ? "\(days)日\(hours)時間" : JST.duration(seconds)
 
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
+        // 以前の半分ほどの高さ（約140pt）に詰める
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
                 Chip(text: assignment.kind == .assignment ? "課題" : "テスト")
+                Text(assignment.course)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Theme.sub)
+                    .lineLimit(1)
                 Spacer()
                 Text("サンプル")
                     .font(.system(size: 12))
                     .foregroundColor(Theme.sub)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(assignment.course)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Theme.sub)
-                Text(assignment.title)
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundColor(Theme.ink)
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 8) {
+            Text(assignment.title)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(Theme.ink)
+                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline) {
                 Label("締切 \(JST.format(assignment.dueAt, "M月d日(E) HH:mm"))", systemImage: "clock")
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundColor(Theme.sub)
+                Spacer()
                 Text("あと\(remaining)")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(Theme.accent)
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, minHeight: 288, alignment: .topLeading)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .kitCard()
     }
 
@@ -560,28 +560,6 @@ struct HomeView: View {
                     .foregroundColor(Theme.sub)
                 }
                 .multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
-            }
-            .padding(16)
-            .kitCard()
-        }
-        .buttonStyle(.tap)
-    }
-
-    private var demoEntry: some View {
-        Button { chrome.push(.demoSettings) } label: {
-            HStack(spacing: 16) {
-                Image(systemName: "play.rectangle")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white)
-                    .frame(width: 48, height: 48)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.sky.gradient))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("デモ").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
-                    Text(services.displayDemoMode ? "デモ中・手動で開始できます" : "時刻を待たずに手動で開始する")
-                        .font(.system(size: 13)).foregroundColor(Theme.sub)
-                }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(Theme.faint)
             }

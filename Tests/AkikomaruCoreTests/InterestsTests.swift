@@ -13,4 +13,13 @@ final class InterestsTests: XCTestCase {
     func testQuestionGenresAreUnique() {
         XCTAssertEqual(Set(Interests.questionGenres).count, Interests.questionGenres.count)
     }
+
+    func testCommonChoicesAreBroadGenresThatFitATag() {
+        XCTAssertEqual(Interests.commonChoices.count, Interests.genres.count)
+        XCTAssertEqual(Set(Interests.commonChoices).count, Interests.commonChoices.count)
+        XCTAssertEqual(Interests.commonGroups.flatMap(\.genres).map(\.name), Interests.commonChoices)
+        for name in Interests.commonChoices {
+            XCTAssertLessThanOrEqual(name.count, Rules.maximumProfileTagLength, name)
+        }
+    }
 }

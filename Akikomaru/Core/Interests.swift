@@ -46,4 +46,20 @@ public enum Interests {
     public static let genres: [Genre] = academicGenres + hobbyGenres
 
     public static let questionGenres: [String] = academicGenres.map(\.name)
+
+    /// 共通点の選択肢。細かい項目ではなくジャンルそのものを選ぶ（広めにして、一致しやすくする）。
+    /// 名前は質問のジャンル・得意分野と同じなので、学びの共通点と得意分野が同じことばになる。
+    public struct CommonGroup: Identifiable, Hashable {
+        public var id: String { title }
+        public let title: String
+        public let genres: [Genre]
+    }
+
+    public static let commonGroups: [CommonGroup] = [
+        CommonGroup(title: "学び", genres: academicGenres),
+        CommonGroup(title: "趣味・生活", genres: hobbyGenres)
+    ]
+
+    /// 共通点として選べる名前（15こ）
+    public static let commonChoices: [String] = genres.map(\.name)
 }
