@@ -12,6 +12,7 @@ final class AppServices: ObservableObject {
     let demo: DemoStore
     let featureFlags: FeatureFlagsStore
     let samples = SampleData.self
+    let questionBoard: QuestionBoardService
     private let device: QuestController?
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -21,6 +22,7 @@ final class AppServices: ObservableObject {
         history = store.history
         demo = store.demo
         featureFlags = store.flags
+        questionBoard = QuestionBoardService(directory: directory, loadPlayer: store.players.player)
         switch backend {
         case .mock:
             let mock = MockQuestController()
@@ -32,11 +34,14 @@ final class AppServices: ObservableObject {
             let controller = QuestController(store: store)
             quest = controller
             device = controller
+            controller.service.questionBoard = questionBoard
+            questionBoard.sync.transport = controller.service
             controller.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &subscriptions)
             controller.service.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
                 .store(in: &subscriptions)
         }
+        questionBoard.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
     convenience init(backend: Backend) throws {
