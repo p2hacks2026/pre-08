@@ -476,15 +476,24 @@ struct QuestionDetailView: View {
     @State private var reply = ""
     @State private var error: String?
     @State private var pendingDeletion: BoardPostToDelete?
+    @State private var deletionError: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let detail = try? services.questionBoard.detail(questionID: questionID)
         ScrollView {
+            // 削除の失敗は、ツールバーから操作しても見えるように画面の上に出す
+            if let deletionError {
+                Text(deletionError).font(.footnote).foregroundColor(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.padding)
+                    .padding(.top, 8)
+            }
             if let detail {
                 content(detail)
             } else {
                 EmptyNote(icon: "questionmark.bubble", title: "質問が見つかりません",
-                          message: "まだこの端末に届いていない可能性があります")
+                          message: "削除されたか、まだこの端末に届いていない可能性があります")
                     .padding(.top, 48)
             }
         }
@@ -602,16 +611,26 @@ struct QuestionDetailView: View {
     }
 
     private func deletePost(_ post: BoardPostToDelete) {
-        switch post {
-        case .question(let id):
-            run { try services.questionBoard.deleteQuestion(questionID: id) }
-            if error == nil {
-                chrome.switchTab(.chiebukuro)
+        do {
+            try services.prepareBoardPlayer()
+            switch post {
+            case .question(let id):
+                try services.questionBoard.deleteQuestion(questionID: id)
+                deletionError = nil
+                // 開いた元の画面（ホーム・お知らせ・知恵袋）に戻る
+                dismiss()
                 chrome.toast("質問を削除しました")
+            case .answer(let id):
+                try services.questionBoard.deleteAnswer(answerID: id)
+                deletionError = nil
+                chrome.toast("回答を削除しました")
             }
-        case .answer(let id):
-            run { try services.questionBoard.deleteAnswer(answerID: id) }
-            if error == nil { chrome.toast("回答を削除しました") }
+        } catch QuestionBoardError.playerUnavailable {
+            deletionError = "先にニックネームを登録してください。"
+        } catch QuestionBoardError.questionNotFound, QuestionBoardError.answerNotFound {
+            deletionError = "すでに削除されたか、見つかりませんでした。"
+        } catch {
+            deletionError = "削除できませんでした。"
         }
     }
 
