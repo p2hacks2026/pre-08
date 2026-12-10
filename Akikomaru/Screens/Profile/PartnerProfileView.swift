@@ -49,30 +49,40 @@ struct ProfileHeaderCard: View {
     var level: Int?
     var profile: ProfileFields
     var showsLocalDetails = false
+    /// true なら後ろのカードを置かず、背景の上にそのまま出す（自分のプロフィールのタブ）
+    var plain = false
 
     var body: some View {
-        HStack(spacing: 16) {
-            AvatarView(name: name, size: 64, inverse: true)
+        let subColor = plain ? Theme.sub : Color.white.opacity(0.85)
+        let content = HStack(spacing: 16) {
+            AvatarView(name: name, size: 64, inverse: !plain)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 22, weight: .bold))
                 let affiliation = [profile.faculty, profile.course, profile.grade].filter { !$0.isEmpty }.joined(separator: " ")
                 if !affiliation.isEmpty {
-                    Text(affiliation).font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
+                    Text(affiliation).font(.system(size: 14)).foregroundColor(subColor)
                 }
                 if showsLocalDetails {
                     if !profile.bio.isEmpty { Text(profile.bio).font(.system(size: 14)) }
                     if !profile.tags.isEmpty { FlowTags(tags: profile.tags, highlighted: false) }
                 }
                 if let level {
-                    Text("Lv.\(level)").font(.num(14, weight: .semibold)).foregroundColor(.white.opacity(0.85))
+                    Text("Lv.\(level)").font(.num(14, weight: .semibold)).foregroundColor(subColor)
                 }
             }
             Spacer()
         }
-        .foregroundColor(.white)
-        .padding(24)
-        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.accentGradient))
-        .kitShadow()
+        if plain {
+            content
+                .foregroundColor(Theme.ink)
+                .padding(.vertical, 8)
+        } else {
+            content
+                .foregroundColor(.white)
+                .padding(24)
+                .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.accentGradient))
+                .kitShadow()
+        }
     }
 }
 

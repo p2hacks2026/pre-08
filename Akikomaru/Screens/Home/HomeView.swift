@@ -28,6 +28,9 @@ struct HomeView: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
+                if let answer = newAnswer {
+                    newAnswerCard(answer).padding(.top, 24)
+                }
                 questCard(info, now: now).padding(.top, 24)
                 weatherCard(now: now).padding(.top, 16)
                 classPeriodsCard(now: now)
@@ -522,10 +525,72 @@ struct HomeView: View {
         .kitCard()
     }
 
+    /// まだ開いていない、自分の質問への新しい回答（いちばん新しいもの）
+    private var newAnswer: (notification: BoardNotification, answer: BoardAnswer)? {
+        guard let item = (try? services.questionBoard.notifications())?.first(where: { !$0.isRead }),
+              let answer = (try? services.questionBoard.detail(questionID: item.questionID))??
+                  .answers.first(where: { $0.id == item.id })
+        else { return nil }
+        return (item, answer)
+    }
+
+    /// 新しい回答を、リアルタイムクエストと同じ形の大きなカードで出す（回答の本文をそのまま見せる）
+    private func newAnswerCard(_ new: (notification: BoardNotification, answer: BoardAnswer)) -> some View {
+        Button {
+            try? services.questionBoard.markRead(notificationID: new.notification.id)
+            chrome.push(.question(new.notification.questionID))
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("回答が届きました")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.2)))
+                    Spacer()
+                    Label(JST.dayTime(new.answer.createdAt), systemImage: "clock")
+                        .font(.num(12, weight: .regular))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+
+                Text(new.notification.questionTitle)
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .padding(.top, 16)
+
+                Text(new.answer.body)
+                    .font(.system(size: 20, weight: .semibold))
+                    .lineLimit(4)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+
+                Text("回答者　\(new.answer.authorName)さん")
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.85))
+                    .padding(.top, 8)
+
+                Text("回答を見る")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.accent)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                    .padding(.top, 16)
+            }
+            .foregroundColor(.white)
+            .padding(24)
+            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.accentGradient))
+            .kitShadow()
+        }
+        .buttonStyle(.tap)
+        .accessibilityHint("質問と回答を開きます")
+    }
+
     @ViewBuilder
     private var chiebukuroPreviews: some View {
         if let preview = try? services.questionBoard.homePreview() {
-            if let answered = preview.myQuestion {
+            // 新しい回答は上の大きなカードで出しているので、ここでは開いたあとのものだけ
+            if let answered = preview.myQuestion, newAnswer == nil {
                 chiebukuroPreviewRow(questionID: answered.questionID,
                                      heading: "あなたの質問に回答が来ています",
                                      title: answered.question.title) {

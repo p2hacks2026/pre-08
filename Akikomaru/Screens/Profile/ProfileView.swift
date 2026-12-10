@@ -9,7 +9,7 @@ struct ProfileView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 let profile = services.profileFields
-                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: profile)
+                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: profile, plain: true)
 
                 // いまのプロフィールをかんたんに出す（押すとプロフィール設定）
                 NavigationLink(value: Route.profileSettings) {
