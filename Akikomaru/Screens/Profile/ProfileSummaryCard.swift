@@ -11,7 +11,7 @@ struct ProfileSummaryCard: View {
             Divider().overlay(Theme.line)
             row("ひとこと", profile.bio)
             Divider().overlay(Theme.line)
-            tags("共通点", profile.tags)
+            tags("共通点", profile.displayTags)
             Divider().overlay(Theme.line)
             tags("得意分野", expertise)
         }

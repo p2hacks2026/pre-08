@@ -106,7 +106,7 @@ struct PartnerDisplay: Hashable, Identifiable {
         profile = ProfileFields(sharedProfile: partner.profile)
         commonItems = partner.profile.keys.sorted().compactMap { key in
             guard let value = partner.profile[key], !value.isEmpty, myProfile[key] == value else { return nil }
-            return ProfileFields.tagName(for: key) ?? "\(key): \(value)"
+            return ProfileFields.commonLabel(key: key, value: value)
         }
     }
 }

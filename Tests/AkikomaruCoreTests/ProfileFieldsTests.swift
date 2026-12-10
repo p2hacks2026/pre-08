@@ -43,4 +43,25 @@ final class ProfileFieldsTests: XCTestCase {
             XCTAssertEqual($0 as? ProfileFields.ValidationError, .bioTooLong)
         }
     }
+
+    func testDetailIsSentAsItsOwnItemOnlyForChosenGenres() throws {
+        let fields = try ProfileFields(tags: ["数学", "音楽"],
+                                       details: ["数学": " 微積分 ", "ゲーム": "FPS"]).validated()
+        XCTAssertEqual(fields.details, ["数学": "微積分"])
+        let shared = fields.sharedProfile
+        XCTAssertEqual(shared["タグ:数学"], "1")
+        XCTAssertEqual(shared["詳しく:数学"], "微積分")
+        XCTAssertNil(shared["詳しく:ゲーム"])
+        let decoded = ProfileFields(sharedProfile: shared)
+        XCTAssertEqual(decoded.tags, ["数学", "音楽"].sorted())
+        XCTAssertEqual(decoded.details, ["数学": "微積分"])
+        XCTAssertEqual(decoded.displayTags.sorted(), ["数学・微積分", "音楽"].sorted())
+        XCTAssertEqual(ProfileFields.commonLabel(key: "詳しく:数学", value: "微積分"), "微積分")
+    }
+
+    func testOlderSavedProfileWithoutDetailsStillDecodes() throws {
+        let json = #"{"faculty":"","course":"","grade":"","bio":"","tags":["数学"]}"#.data(using: .utf8)!
+        let fields = try JSONDecoder().decode(ProfileFields.self, from: json)
+        XCTAssertEqual(fields.details, [:])
+    }
 }

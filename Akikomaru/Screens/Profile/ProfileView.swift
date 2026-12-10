@@ -78,6 +78,7 @@ struct ProfileSettingsView: View {
     @State private var nickname = ""
     @State private var fields = ProfileFields()
     @State private var tags: [String] = []
+    @State private var details: [String: String] = [:]
     @State private var showOnRanking = true
     @State private var loaded = false
     @State private var error: String?
@@ -123,7 +124,7 @@ struct ProfileSettingsView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(tags.indices, id: \.self) { index in
-                                    Chip(text: tags[index])
+                                    Chip(text: details[tags[index]].map { "\(tags[index])・\($0)" } ?? tags[index])
                                 }
                             }
                         }
@@ -168,6 +169,7 @@ struct ProfileSettingsView: View {
                     nickname = services.displayNickname
                 }
                 tags = profile.tags
+                details = profile.details
                 loaded = true
                 error = nil
             } catch {
@@ -180,9 +182,13 @@ struct ProfileSettingsView: View {
         do {
             try services.saveNickname(nickname)
             var draft = fields
-            draft.tags = try services.loadProfile().tags
+            // 共通点は「共通点を選ぶ」画面で保存した最新の内容を使う
+            let latest = try services.loadProfile()
+            draft.tags = latest.tags
+            draft.details = latest.details
             fields = try services.saveProfile(draft)
             tags = fields.tags
+            details = fields.details
             error = nil
             chrome.toast("プロフィールを保存しました")
         } catch PlayerStore.NicknameError.empty {
