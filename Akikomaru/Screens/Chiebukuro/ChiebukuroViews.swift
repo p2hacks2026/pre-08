@@ -563,7 +563,8 @@ struct QuestionDetailView: View {
                                 Text(answer.authorName).font(.system(size: 13, weight: .medium)).foregroundColor(Theme.ink)
                                 Spacer()
                                 Text(JST.dayTime(answer.createdAt)).font(.num(12, weight: .regular)).foregroundColor(Theme.faint)
-                                if answer.authorID == services.questionBoard.currentPlayerID {
+                                if let playerID = services.questionBoard.currentPlayerID,
+                                   answer.authorizedDeletionAuthors(questionAuthorID: d.question.authorID).contains(playerID) {
                                     Menu {
                                         Button("回答を削除", role: .destructive) { pendingDeletion = .answer(answer.id) }
                                     } label: {

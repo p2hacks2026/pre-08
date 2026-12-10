@@ -100,6 +100,46 @@ final class QuestionBoardTests: XCTestCase {
     }
 
     @MainActor
+    func testQuestionAuthorDeletesAnswerAcrossDevices() async throws {
+        let clock = TestClock()
+        let (author, directory) = try makeBoard(name: "Author", clock: clock)
+        let (answerer, _) = try makeBoard(name: "Answerer", clock: clock)
+        let authorLink = TestTransport(id: try XCTUnwrap(author.currentPlayerID))
+        let answererLink = TestTransport(id: try XCTUnwrap(answerer.currentPlayerID))
+        author.sync.transport = authorLink
+        answerer.sync.transport = answererLink
+        connect(author, authorLink, answerer, answererLink)
+
+        var draft = QuestionDraft(title: "Question", body: "Details", tags: ["Swift"])
+        let questionID = try author.postQuestion(draft: &draft)
+        pump(author, answerer)
+        let answerID = try answerer.postAnswer(questionID: questionID, body: "Answer")
+        pump(author, answerer)
+        clock.date = clock.date.addingTimeInterval(1)
+        try author.markResolved(questionID: questionID)
+        pump(author, answerer)
+        XCTAssertEqual(try answerer.expertiseGenres(), ["Swift"])
+        XCTAssertEqual(try author.homePreview().myQuestion?.answer.id, answerID)
+        XCTAssertEqual(try author.notifications().map(\.id), [answerID])
+
+        try author.deleteAnswer(answerID: answerID)
+        try author.deleteAnswer(answerID: answerID)
+        pump(author, answerer)
+        try answerer.deleteAnswer(answerID: answerID)
+        pump(author, answerer)
+        XCTAssertEqual(try author.detail(questionID: questionID)?.answers, [])
+        XCTAssertEqual(try answerer.detail(questionID: questionID)?.answers, [])
+        XCTAssertNil(try author.homePreview().myQuestion)
+        XCTAssertTrue(try author.notifications().isEmpty)
+        XCTAssertTrue(try answerer.expertiseGenres().isEmpty)
+        let deletions = try QuestionBoardStore(directory: directory).load().records.values.filter {
+            if case .deletion = $0 { return true }
+            return false
+        }
+        XCTAssertEqual(deletions.count, 1)
+    }
+
+    @MainActor
     func testSyncAppliesOnlyAuthorsDeletionEvenIfItArrivesBeforeThePost() async throws {
         let clock = TestClock()
         let (board, directory) = try makeBoard(name: "Receiver", clock: clock)
@@ -108,11 +148,14 @@ final class QuestionBoardTests: XCTestCase {
         let keptID = UUID()
         let deletedID = UUID()
         let answerID = UUID()
+        let keptAnswerID = UUID()
+        let answerAuthorID = UUID()
         board.sync.connection(peer, connected: true)
         let deletions: [BoardRecord] = [
             .deletion(BoardDeletion(id: UUID(), targetID: keptID, authorID: peer, createdAt: clock.date)),
             .deletion(BoardDeletion(id: UUID(), targetID: deletedID, authorID: authorID, createdAt: clock.date)),
-            .deletion(BoardDeletion(id: UUID(), targetID: answerID, authorID: authorID, createdAt: clock.date))
+            .deletion(BoardDeletion(id: UUID(), targetID: answerID, authorID: authorID, createdAt: clock.date)),
+            .deletion(BoardDeletion(id: UUID(), targetID: keptAnswerID, authorID: peer, createdAt: clock.date))
         ]
         let message = BoardSyncMessage.batch(id: UUID(), records: deletions, isLast: false)
         XCTAssertEqual(BoardSyncMessage.version, 2)
@@ -120,18 +163,20 @@ final class QuestionBoardTests: XCTestCase {
         XCTAssertEqual(decoded, message)
         board.sync.receive(decoded, from: peer)
         XCTAssertTrue(board.sync.rejectedRecordIDs.isEmpty)
-        XCTAssertEqual(try QuestionBoardStore(directory: directory).load().records.count, 3)
+        XCTAssertEqual(try QuestionBoardStore(directory: directory).load().records.count, 4)
 
         let questions: [BoardRecord] = [keptID, deletedID].map { id in
             .question(BoardQuestion(id: id, authorID: authorID, authorName: "Author",
                                     title: "Question", body: "Details", tags: [], createdAt: clock.date))
         }
-        let answer = BoardAnswer(id: answerID, questionID: keptID, authorID: authorID,
-                                 authorName: "Author", body: "Answer", createdAt: clock.date)
-        board.sync.receive(.batch(id: UUID(), records: questions + [.answer(answer)], isLast: true), from: peer)
+        let answers: [BoardRecord] = [answerID, keptAnswerID].map { id in
+            .answer(BoardAnswer(id: id, questionID: keptID, authorID: answerAuthorID,
+                                authorName: "Answerer", body: "Answer", createdAt: clock.date))
+        }
+        board.sync.receive(.batch(id: UUID(), records: questions + answers, isLast: true), from: peer)
         XCTAssertEqual(try board.questions().map(\.id), [keptID])
-        XCTAssertEqual(try board.detail(questionID: keptID)?.answers, [])
-        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, keptID)
+        XCTAssertEqual(try board.detail(questionID: keptID)?.answers.map(\.id), [keptAnswerID])
+        XCTAssertNil(try board.homePreview().unansweredQuestion)
     }
 
     @MainActor

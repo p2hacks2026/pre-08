@@ -19,6 +19,12 @@ struct BoardAnswer: Codable, Equatable, Identifiable {
     let authorName: String
     let body: String
     let createdAt: Date
+
+    func authorizedDeletionAuthors(questionAuthorID: PlayerID?) -> Set<PlayerID> {
+        var authors: Set<PlayerID> = [authorID]
+        if let questionAuthorID { authors.insert(questionAuthorID) }
+        return authors
+    }
 }
 
 struct BoardResolution: Codable, Equatable, Identifiable {
@@ -160,7 +166,9 @@ struct BoardProjection {
                     .filter { $0.authorID == question.authorID && $0.createdAt >= question.createdAt }
                     .map(\.createdAt).min()
                 let replies = (answers[question.id] ?? []).filter { answer in
-                    deletionAuthors[answer.id]?.contains(answer.authorID) != true
+                    let authorizedAuthors = answer.authorizedDeletionAuthors(questionAuthorID: question.authorID)
+                    let deletions = deletionAuthors[answer.id] ?? []
+                    return deletions.isDisjoint(with: authorizedAuthors)
                         && answer.createdAt >= question.createdAt && answer.createdAt < question.expiresAt
                         && (resolvedAt.map { answer.createdAt < $0 } ?? true)
                 }

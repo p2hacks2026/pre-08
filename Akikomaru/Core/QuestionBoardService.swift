@@ -92,27 +92,31 @@ final class QuestionBoardService {
     }
 
     func deleteQuestion(questionID: UUID) throws {
-        try deletePost(targetID: questionID) { record in
-            guard case .question(let question)? = record else { throw QuestionBoardError.questionNotFound }
-            return question.authorID
+        try deletePost(targetID: questionID) { state in
+            guard case .question(let question)? = state.records[questionID] else { throw QuestionBoardError.questionNotFound }
+            return [question.authorID]
         }
     }
 
     func deleteAnswer(answerID: UUID) throws {
-        try deletePost(targetID: answerID) { record in
-            guard case .answer(let answer)? = record else { throw QuestionBoardError.answerNotFound }
-            return answer.authorID
+        try deletePost(targetID: answerID) { state in
+            guard case .answer(let answer)? = state.records[answerID] else { throw QuestionBoardError.answerNotFound }
+            if case .question(let question)? = state.records[answer.questionID] {
+                return answer.authorizedDeletionAuthors(questionAuthorID: question.authorID)
+            }
+            return answer.authorizedDeletionAuthors(questionAuthorID: nil)
         }
     }
 
-    private func deletePost(targetID: UUID, authorID: (BoardRecord?) throws -> PlayerID) throws {
+    private func deletePost(targetID: UUID, authorizedAuthors: (BoardState) throws -> Set<PlayerID>) throws {
         let player = try requirePlayer()
         let date = now()
         let changed = try store.update(shouldSave: { $0 }) { state in
-            guard try authorID(state.records[targetID]) == player.id else { throw QuestionBoardError.notAuthor }
+            let authors = try authorizedAuthors(state)
+            guard authors.contains(player.id) else { throw QuestionBoardError.notAuthor }
             let alreadyDeleted = state.records.values.contains { record in
                 guard case .deletion(let deletion) = record else { return false }
-                return deletion.targetID == targetID && deletion.authorID == player.id
+                return deletion.targetID == targetID && authors.contains(deletion.authorID)
             }
             guard !alreadyDeleted else { return false }
             let deletion = BoardDeletion(id: UUID(), targetID: targetID, authorID: player.id, createdAt: date)

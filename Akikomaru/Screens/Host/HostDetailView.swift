@@ -3,17 +3,55 @@ import SwiftUI
 /// S16 募集の詳細（F11、仮実装）。「参加」はサンプルの表示だけ。
 struct HostDetailView: View {
     @EnvironmentObject private var chrome: AppChrome
+    @EnvironmentObject private var services: AppServices
+    @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var interested = false
     @State private var joined = false
+    @State private var pendingDeletion: UUID?
 
-    private var recruit: FrontendSamples.Recruit {
-        FrontendSamples.recruits.first { $0.id == id } ?? FrontendSamples.recruits[0]
+    private var ownID: UUID? {
+        guard id.hasPrefix("mine-") else { return nil }
+        return UUID(uuidString: String(id.dropFirst("mine-".count)))
     }
 
     var body: some View {
-        let r = recruit
-        ScrollView {
+        let stored = ownID.flatMap { ownID in
+            (try? services.hostRecruits.load())?.first { $0.id == ownID }
+        }
+        let recruit = stored.flatMap { services.hostRecruitCard($0) }
+            ?? FrontendSamples.recruits.first { $0.id == id }
+        Group {
+            if let recruit {
+                content(recruit, isOwn: stored != nil)
+            } else {
+                Text("募集が見つかりません")
+                    .font(.system(size: 14)).foregroundColor(Theme.sub)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("募集の詳細")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let stored {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button("募集を削除", role: .destructive) { pendingDeletion = stored.id }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("募集の操作")
+                }
+            }
+        }
+        .confirmHostRecruitDeletion($pendingDeletion) { id in
+            chrome.deleteHostRecruit(id, services: services) { dismiss() }
+        }
+    }
+
+    private func content(_ r: FrontendSamples.Recruit, isOwn: Bool) -> some View {
+        let activity: [DetailList.Row] = isOwn ? [] : [.init(label: "やること", value: r.activity)]
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     Chip(text: r.category.rawValue)
@@ -28,32 +66,33 @@ struct HostDetailView: View {
                         Text("\(r.host)・Lv.\(r.hostLevel)").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
                     }
                     Spacer()
-                    Button {
-                        interested.toggle()
-                        chrome.toast(interested ? "「気になる」に追加しました（サンプル）" : "「気になる」を外しました（サンプル）")
-                    } label: {
-                        Image(systemName: interested ? "heart.fill" : "heart")
-                            .font(.system(size: 18))
-                            .foregroundColor(interested ? Theme.rose2 : Theme.ink)
-                            .frame(width: 44, height: 44)
-                            .kitCard(radius: 22)
+                    if !isOwn {
+                        Button {
+                            interested.toggle()
+                            chrome.toast(interested ? "「気になる」に追加しました（サンプル）" : "「気になる」を外しました（サンプル）")
+                        } label: {
+                            Image(systemName: interested ? "heart.fill" : "heart")
+                                .font(.system(size: 18))
+                                .foregroundColor(interested ? Theme.rose2 : Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .kitCard(radius: 22)
+                        }
+                        .accessibilityLabel("気になる")
+                        Button { chrome.toast("共有はプロトタイプでは使えません") } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 18))
+                                .foregroundColor(Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .kitCard(radius: 22)
+                        }
+                        .accessibilityLabel("共有")
                     }
-                    .accessibilityLabel("気になる")
-                    Button { chrome.toast("共有はプロトタイプでは使えません") } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 18))
-                            .foregroundColor(Theme.ink)
-                            .frame(width: 44, height: 44)
-                            .kitCard(radius: 22)
-                    }
-                    .accessibilityLabel("共有")
                 }
                 .buttonStyle(.tap)
                 .padding(.top, 20)
 
-                DetailList(rows: [
-                    .init(label: "やること", value: r.activity),
-                    .init(label: "日時", value: "今日 \(r.start)–\(r.end)"),
+                DetailList(rows: activity + [
+                    .init(label: "日時", value: isOwn ? r.start : "今日 \(r.start)–\(r.end)"),
                     .init(label: "場所", value: r.location),
                     .init(label: "募集人数", value: "\(r.current)/\(r.capacity)人"),
                     .init(label: "学年", value: r.grades),
@@ -81,19 +120,18 @@ struct HostDetailView: View {
                 .kitCard()
                 .padding(.top, 16)
 
-                PrimaryButton(title: joined ? "参加しました（サンプル）" : "参加する") {
-                    joined = true
-                    chrome.toast("サンプルのため、ホストには届きません")
+                if !isOwn {
+                    PrimaryButton(title: joined ? "参加しました（サンプル）" : "参加する") {
+                        joined = true
+                        chrome.toast("サンプルのため、ホストには届きません")
+                    }
+                    .disabled(joined)
+                    .padding(.top, 24)
                 }
-                .disabled(joined)
-                .padding(.top, 24)
             }
             .padding(.horizontal, Theme.padding)
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("募集の詳細")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
