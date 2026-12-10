@@ -1,5 +1,9 @@
 import Foundation
 
+func isBoardSendingPaused(isParticipating: Bool, hasShownResult: Bool) -> Bool {
+    isParticipating && !hasShownResult
+}
+
 @MainActor
 final class QuestionBoardService {
     private let store: QuestionBoardStore

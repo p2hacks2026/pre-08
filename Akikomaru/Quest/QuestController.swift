@@ -380,6 +380,7 @@ final class QuestController: ObservableObject, QuestControlling {
         state = .result(.init(role: value.role, reason: value.reason, breakdown: value.breakdown,
                               total: value.total, levelBefore: value.levelBefore, levelAfter: value.levelAfter,
                               partners: value.partners, isProvisional: entry.provisional))
+        service.didShowLocalResult(for: session)
     }
 
     @discardableResult

@@ -210,6 +210,36 @@ final class QuestionBoardTests: XCTestCase {
     }
 
     @MainActor
+    func testBoardSendingResumesOnResultWithoutDuplicateOnDismissal() async throws {
+        let (board, _) = try makeBoard(name: "質問者")
+        let link = TestTransport(id: try XCTUnwrap(board.currentPlayerID))
+        board.sync.transport = link
+        board.sync.connection(UUID(), connected: true)
+        var draft = QuestionDraft(title: "質問", body: "本文")
+        try board.postQuestion(draft: &draft)
+
+        board.tick(uptime: 0, sendingPaused: isBoardSendingPaused(
+            isParticipating: true, hasShownResult: false
+        ))
+        XCTAssertTrue(link.sentMessages.isEmpty)
+
+        board.tick(uptime: 1, sendingPaused: isBoardSendingPaused(
+            isParticipating: true, hasShownResult: true
+        ))
+        guard link.sentMessages.count == 1, case .batch? = link.sentMessages.first else {
+            return XCTFail("Expected one batch when the result is shown")
+        }
+        let sent = link.sentMessages
+
+        let pausedAfterDismissal = isBoardSendingPaused(isParticipating: false, hasShownResult: false)
+        board.tick(uptime: 2, sendingPaused: pausedAfterDismissal)
+        board.tick(uptime: 5.9, sendingPaused: pausedAfterDismissal)
+        XCTAssertEqual(link.sentMessages, sent)
+        board.tick(uptime: 6, sendingPaused: pausedAfterDismissal)
+        XCTAssertEqual(link.sentMessages, sent + sent)
+    }
+
+    @MainActor
     private func assertSyncContinuesAfterRejectingRecord(title: String, existingTitle: String?) throws {
         let clock = TestClock()
         let (sender, senderDirectory) = try makeBoard(name: "送信側", clock: clock)

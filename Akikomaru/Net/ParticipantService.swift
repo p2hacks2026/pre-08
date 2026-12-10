@@ -92,6 +92,7 @@ final class ParticipantService: ObservableObject {
         sessionID != nil || isAnnouncingStart || hosting != nil || ownSession != nil ||
             (joined == nil && choice.waitingFor != nil)
     }
+    private var hasShownLocalResult = false
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func enter(_ occurrence: Schedule.Occurrence) {
@@ -458,10 +459,17 @@ final class ParticipantService: ObservableObject {
 
     func pauseForProvisionalResult() { stopPlaying() }
 
+    func didShowLocalResult(for session: String) {
+        guard sessionID == session else { return }
+        hasShownLocalResult = true
+    }
+
     private func tick() {
         let uptime = ProcessInfo.processInfo.systemUptime
         link.retryConnections(at: uptime)
-        questionBoard?.tick(uptime: uptime, sendingPaused: joined != nil || isBusy)
+        questionBoard?.tick(uptime: uptime, sendingPaused: isBoardSendingPaused(
+            isParticipating: joined != nil || isBusy, hasShownResult: hasShownLocalResult
+        ))
         finishAnnouncement(at: uptime)
         if hosting != nil, hostingOccurrence == nil, uptime - hostingSentAt >= Rules.manualAckWindow {
             finishHosting(now: Date())
@@ -924,6 +932,7 @@ final class ParticipantService: ObservableObject {
     private func resetRound() {
         stopPlaying()
         sessionID = nil
+        hasShownLocalResult = false
         isQuestion = false
         host = nil
         members.removeAll()
