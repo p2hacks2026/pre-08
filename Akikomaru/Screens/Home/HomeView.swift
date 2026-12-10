@@ -28,12 +28,11 @@ struct HomeView: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
-                if let answer = newAnswer {
-                    newAnswerCard(answer).padding(.top, 24)
-                }
-                questCard(info, now: now).padding(.top, 24)
-                weatherCard(now: now).padding(.top, 16)
+                // 授業の残り時間 → リアルタイムクエスト をいちばん上に置く
                 classPeriodsCard(now: now)
+                questCard(info, now: now).padding(.top, 16)
+                // 「今日／明日の開催」はリアルタイムクエストのすぐ下
+                todaySection(info, now: now).padding(.top, 24)
                 if let assignment = SampleData.nearestAssignment(now: now) {
                     assignmentCard(assignment, now: now).padding(.top, 16)
                 } else {
@@ -50,7 +49,10 @@ struct HomeView: View {
                                                             demoReadFailed: demoReadFailed))
                         .padding(.top, 16)
                 }
-                todaySection(info, now: now).padding(.top, 32)
+                // 新しい回答は課題・時間割設定の上
+                if let answer = newAnswer {
+                    newAnswerCard(answer).padding(.top, 24)
+                }
                 timetableEntry.padding(.top, 32)
                 hopeEntry.padding(.top, 16)
                 chiebukuroPreviews
@@ -145,7 +147,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(JST.dayHeader(now)).font(.system(size: 14)).foregroundColor(Theme.sub)
                 Text("こんにちは、\(services.displayNickname)さん")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundColor(Theme.ink)
                     .lineLimit(2)
                 Text("次のリアルタイムクエストは\(JST.relativeDay(info.nextStartAt, now: now)) \(JST.time(info.nextStartAt))から")
@@ -545,16 +547,17 @@ struct HomeView: View {
                     Text("回答が届きました")
                         .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Capsule().fill(Color.white.opacity(0.2)))
+                        .foregroundColor(Theme.accent)
+                        .background(Capsule().fill(Color.white))
                     Spacer()
                     Label(JST.dayTime(new.answer.createdAt), systemImage: "clock")
                         .font(.num(12, weight: .regular))
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(Theme.sub)
                 }
 
                 Text(new.notification.questionTitle)
                     .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(Theme.sub)
                     .lineLimit(1)
                     .padding(.top, 16)
 
@@ -567,19 +570,20 @@ struct HomeView: View {
 
                 Text("回答者　\(new.answer.authorName)さん")
                     .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(Theme.sub)
                     .padding(.top, 8)
 
                 Text("回答を見る")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Theme.accent)
+                    .foregroundColor(.white)
                     .frame(maxWidth: .infinity).frame(height: 48)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.accentGradient))
                     .padding(.top, 16)
             }
-            .foregroundColor(.white)
+            .foregroundColor(Theme.ink)
             .padding(24)
-            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.accentGradient))
+            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.soft))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.accent.opacity(0.25)))
             .kitShadow()
         }
         .buttonStyle(.tap)
