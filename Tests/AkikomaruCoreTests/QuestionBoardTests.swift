@@ -335,6 +335,63 @@ final class QuestionBoardTests: XCTestCase {
     }
 
     @MainActor
+    func testExpertiseGenresRanksResolvedQuestionsAnsweredByCurrentPlayer() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+        let someoneElse = service(directory, player: player("別の回答者"), clock: clock)
+
+        for tags in [["数学", "プログラミング"], ["プログラミング"]] {
+            var draft = QuestionDraft(title: "解決済み", body: "本文", tags: tags)
+            let id = try author.postQuestion(draft: &draft)
+            try board.postAnswer(questionID: id, body: "回答")
+            try author.markResolved(questionID: id)
+        }
+
+        var draft = QuestionDraft(title: "未解決", body: "本文", tags: ["物理・理科"])
+        let open = try author.postQuestion(draft: &draft)
+        try board.postAnswer(questionID: open, body: "回答")
+
+        draft = QuestionDraft(title: "別の人が回答", body: "本文", tags: ["英語・語学"])
+        let other = try author.postQuestion(draft: &draft)
+        try someoneElse.postAnswer(questionID: other, body: "回答")
+        try author.markResolved(questionID: other)
+
+        try board.setExpertiseTags(["数学", "旧設定"])
+        XCTAssertEqual(try board.expertiseGenres(), ["プログラミング", "数学", "旧設定"])
+    }
+
+    @MainActor
+    func testHomePreviewPrefersExpertiseThenAnswerHistoryThenOtherQuestions() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+
+        @MainActor
+        func post(_ genre: String) throws -> UUID {
+            clock.date = clock.date.addingTimeInterval(1)
+            var draft = QuestionDraft(title: genre, body: "本文", tags: [genre])
+            return try author.postQuestion(draft: &draft)
+        }
+
+        let resolved = try post("数学")
+        try board.postAnswer(questionID: resolved, body: "回答")
+        try author.markResolved(questionID: resolved)
+        let open = try post("プログラミング")
+        try board.postAnswer(questionID: open, body: "回答")
+
+        let expertise = try post("数学")
+        let experience = try post("プログラミング")
+        let fallback = try post("その他")
+
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, expertise)
+        try author.markResolved(questionID: expertise)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, experience)
+        try author.markResolved(questionID: experience)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, fallback)
+    }
+
+    @MainActor
     private func makeBoard(name: String, clock: TestClock = TestClock()) throws -> (QuestionBoardService, URL) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

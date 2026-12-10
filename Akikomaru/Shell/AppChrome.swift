@@ -44,6 +44,7 @@ enum Route: Hashable {
     case hostDetail(String)    // S16
     case partner(PartnerDisplay) // S11
     case profileSettings       // S17
+    case commonInterests
     case achievements          // S18
     case notifications         // S19
     case demoSettings          // S20

@@ -68,18 +68,11 @@ struct ProfileView: View {
 struct ProfileSettingsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
-    private struct TagDraft: Identifiable {
-        let id = UUID()
-        var text: String
-    }
-
     @State private var fields = ProfileFields()
-    @State private var tags: [TagDraft] = []
+    @State private var tags: [String] = []
     @State private var showOnRanking = true
     @State private var loaded = false
     @State private var error: String?
-
-    private var hasRoomForTag: Bool { tags.count < Rules.maximumProfileTags }
 
     var body: some View {
         ScrollView {
@@ -114,30 +107,22 @@ struct ProfileSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("共通点タグ（1つ最大\(Rules.maximumProfileTagLength)文字）").font(.subheadline)
-                    ForEach($tags) { $tag in
-                        let id = tag.id
-                        HStack {
-                            TextField("タグ", text: $tag.text)
-                                .textFieldStyle(.roundedBorder)
-                            Button(role: .destructive) {
-                                tags.removeAll { $0.id == id }
-                            } label: {
-                                Image(systemName: "minus.circle")
+                    Text("共通点（\(tags.count)/\(Rules.maximumProfileTags)）").font(.subheadline)
+                    if !tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(tags.indices, id: \.self) { index in
+                                    Chip(text: tags[index])
+                                }
                             }
-                            .accessibilityLabel("タグを削除")
                         }
                     }
                     Button {
-                        tags.append(TagDraft(text: ""))
+                        chrome.push(.commonInterests)
                     } label: {
-                        Label("タグを追加", systemImage: "plus")
+                        Label("共通点を選ぶ", systemImage: "chevron.right")
                     }
-                    .disabled(!hasRoomForTag)
-                    if !hasRoomForTag {
-                        Text("タグは最大\(Rules.maximumProfileTags)つです。追加するにはタグを削除してください。")
-                            .font(.footnote).foregroundColor(Theme.sub)
-                    }
+                    .buttonStyle(.tap)
                 }
 
                 Toggle(isOn: $showOnRanking) {
@@ -163,10 +148,10 @@ struct ProfileSettingsView: View {
         .navigationTitle("プロフィール設定")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            guard !loaded else { return }
             do {
-                fields = try services.loadProfile()
-                tags = fields.tags.map { TagDraft(text: $0) }
+                let profile = try services.loadProfile()
+                if !loaded { fields = profile }
+                tags = profile.tags
                 loaded = true
                 error = nil
             } catch {
@@ -178,9 +163,9 @@ struct ProfileSettingsView: View {
     private func save() {
         do {
             var draft = fields
-            draft.tags = tags.map(\.text)
+            draft.tags = try services.loadProfile().tags
             fields = try services.saveProfile(draft)
-            tags = fields.tags.map { TagDraft(text: $0) }
+            tags = fields.tags
             error = nil
             chrome.toast("プロフィールを保存しました")
         } catch ProfileFields.ValidationError.tooManyTags {

@@ -93,6 +93,38 @@ final class QuestionBoardService {
 
     func expertiseTags() throws -> [String] { try store.load().expertiseTags }
 
+    func expertiseGenres() throws -> [String] {
+        let player = try requirePlayer()
+        let data = try store.load()
+        let answeredIDs = answeredQuestionIDs(in: data, by: player.id)
+        let answered = projection(data).questions.filter { answeredIDs.contains($0.id) }
+        return expertiseGenres(answered: answered, saved: data.expertiseTags)
+    }
+
+    private func answeredQuestionIDs(in data: BoardState, by playerID: PlayerID) -> Set<UUID> {
+        Set(data.records.values.compactMap { record in
+            guard case .answer(let answer) = record, answer.authorID == playerID else { return nil }
+            return answer.questionID
+        })
+    }
+
+    private func expertiseGenres(answered: [BoardQuestionDetail], saved: [String]) -> [String] {
+        var counts: [String: Int] = [:]
+        var names: [String: String] = [:]
+        for detail in answered where detail.status == .resolved {
+            for tag in BoardInput.tags(detail.question.tags) {
+                let key = BoardInput.normalized(tag)
+                counts[key, default: 0] += 1
+                names[key] = names[key] ?? tag
+            }
+        }
+        let ranked = counts.sorted { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+        }.compactMap { names[$0.key] }
+        // BoardInput.tags removes normalized duplicates while keeping the input order.
+        return BoardInput.tags(ranked + saved)
+    }
+
     func setExpertiseTags(_ values: [String]) throws {
         _ = try requirePlayer()
         let tags = BoardInput.tags(values)
@@ -108,14 +140,20 @@ final class QuestionBoardService {
         let mine = questions.lazy.filter { $0.question.authorID == player.id }.compactMap { detail in
             detail.answers.last.map { BoardHomePreview.AnsweredQuestion(question: detail.question, answer: $0) }
         }.first
-        let expertise = Set(data.expertiseTags.map(BoardInput.normalized))
+        let answeredIDs = answeredQuestionIDs(in: data, by: player.id)
+        let answered = questions.filter { answeredIDs.contains($0.id) }
+        let expertise = Set(expertiseGenres(answered: answered, saved: data.expertiseTags).map(BoardInput.normalized))
+        let experience = Set(answered.flatMap { $0.question.tags }.map(BoardInput.normalized))
         let candidates = questions.filter {
             $0.question.authorID != player.id && $0.canReply && $0.answers.isEmpty
         }
         let matching = candidates.first {
             !expertise.isDisjoint(with: $0.question.tags.map(BoardInput.normalized))
         }
-        return BoardHomePreview(myQuestion: mine, unansweredQuestion: (matching ?? candidates.first)?.question)
+        let familiar = candidates.first {
+            !experience.isDisjoint(with: $0.question.tags.map(BoardInput.normalized))
+        }
+        return BoardHomePreview(myQuestion: mine, unansweredQuestion: (matching ?? familiar ?? candidates.first)?.question)
     }
 
     func notifications() throws -> [BoardNotification] {
