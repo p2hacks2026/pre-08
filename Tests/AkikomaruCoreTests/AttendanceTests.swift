@@ -33,6 +33,21 @@ final class AttendanceTests: XCTestCase {
         XCTAssertEqual(Attendance.points(at: midnight), 10)
     }
 
+    func testLocationFreshness() {
+        let requestedAt = date(9)
+        let now = requestedAt.addingTimeInterval(70)
+
+        XCTAssertFalse(Attendance.isFresh(locationTime: requestedAt.addingTimeInterval(-1),
+                                          requestedAt: requestedAt, now: requestedAt))
+        XCTAssertTrue(Attendance.isFresh(locationTime: requestedAt.addingTimeInterval(11),
+                                         requestedAt: requestedAt, now: now))
+        XCTAssertFalse(Attendance.isFresh(locationTime: requestedAt.addingTimeInterval(9),
+                                          requestedAt: requestedAt, now: now))
+        XCTAssertTrue(Attendance.isFresh(locationTime: requestedAt.addingTimeInterval(10),
+                                         requestedAt: requestedAt, now: now))
+        XCTAssertTrue(Attendance.isFresh(locationTime: requestedAt, requestedAt: requestedAt, now: now.addingTimeInterval(-10)))
+    }
+
     func testLocationRadiusAndAccuracy() {
         XCTAssertEqual(Attendance.locationStatus(distance: 0, horizontalAccuracy: 0), .inside)
         XCTAssertEqual(Attendance.locationStatus(distance: 299, horizontalAccuracy: 100), .inside)

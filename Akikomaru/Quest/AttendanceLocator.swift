@@ -4,10 +4,11 @@ import Foundation
 @MainActor
 final class AttendanceLocator: NSObject, CLLocationManagerDelegate {
     enum Failure: Error {
-        case missingUsageDescription, denied, unavailable, insufficientAccuracy, outside
+        case missingUsageDescription, denied, unavailable, stale, insufficientAccuracy, outside
     }
 
     private var manager: CLLocationManager?
+    private var requestedAt: Date?
     private var timeout: Task<Void, Never>?
     private var completion: ((Result<Void, Failure>) -> Void)?
 
@@ -39,6 +40,7 @@ final class AttendanceLocator: NSObject, CLLocationManagerDelegate {
         manager?.delegate = nil
         manager?.stopUpdatingLocation()
         manager = nil
+        requestedAt = nil
         completion = nil
     }
 
@@ -61,6 +63,7 @@ final class AttendanceLocator: NSObject, CLLocationManagerDelegate {
                     self?.finish(.failure(.unavailable))
                 } catch { return }
             }
+            requestedAt = Date()
             manager.requestLocation()
         case .denied, .restricted: finish(.failure(.denied))
         @unknown default: finish(.failure(.unavailable))
@@ -73,9 +76,13 @@ final class AttendanceLocator: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, manager === self.manager else { return }
-            guard let location = locations.last else {
-                self.finish(.failure(.unavailable))
+            guard let self, manager === self.manager, let requestedAt = self.requestedAt else { return }
+            let now = Date()
+            let newestFirst = locations.sorted { $0.timestamp > $1.timestamp }
+            guard let location = newestFirst.first(where: {
+                Attendance.isFresh(locationTime: $0.timestamp, requestedAt: requestedAt, now: now)
+            }) else {
+                self.finish(.failure(.stale))
                 return
             }
             let campus = CLLocation(latitude: Rules.Attendance.latitude, longitude: Rules.Attendance.longitude)

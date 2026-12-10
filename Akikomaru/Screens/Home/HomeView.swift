@@ -90,6 +90,9 @@ struct HomeView: View {
         case .locationFailed(.unavailable):
             message = "位置を取得できませんでした。屋内の場合は、屋外に出て再試行してください。"
             buttonTitle = retry
+        case .locationFailed(.stale):
+            message = "位置が古かったため使えませんでした。もう一度お試しください。"
+            buttonTitle = retry
         case .locationFailed(.insufficientAccuracy):
             message = "位置を正確に取得できませんでした。"
             buttonTitle = retry

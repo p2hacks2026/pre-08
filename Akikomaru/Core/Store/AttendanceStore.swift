@@ -29,6 +29,11 @@ public enum Attendance {
         return formatter.string(from: date)
     }
 
+    public static func isFresh(locationTime: Date, requestedAt: Date, now: Date) -> Bool {
+        locationTime >= requestedAt &&
+            now.timeIntervalSince(locationTime) <= Rules.Attendance.maximumLocationAge
+    }
+
     public static func locationStatus(distance: Double, horizontalAccuracy: Double) -> LocationStatus {
         guard (0...Rules.Attendance.maximumAccuracy).contains(horizontalAccuracy) else {
             return .insufficientAccuracy

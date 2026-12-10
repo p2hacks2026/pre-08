@@ -33,6 +33,7 @@ public struct Rules: Codable, Equatable, Sendable {
         public static let longitude = 140.7670632
         public static let radius = 300.0
         public static let maximumAccuracy = 100.0
+        public static let maximumLocationAge: TimeInterval = 60
         public static let locationTimeout: TimeInterval = 15
 
         static let firstClassCutoff: (hour: Int, minute: Int, points: Int) = (9, 0, 10)
