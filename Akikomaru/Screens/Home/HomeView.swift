@@ -27,10 +27,23 @@ struct HomeView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
+                // 並び順：日付 → 授業（時間割・空きコマの残り時間・今日の予定）→ リアルタイムクエスト
+                //        → 今日の登校 → 課題 → 天気 → そのほか（HOPE・質問箱・レベル）
                 greeting(info, now: now)
-                questCard(info, now: now).padding(.top, 24)
-                weatherCard(now: now).padding(.top, 16)
+
+                // 授業
+                timetableEntry.padding(.top, 24)
                 classPeriodsCard(now: now)
+                todaySection(info, now: now).padding(.top, 24)
+
+                questCard(info, now: now).padding(.top, 16)
+
+                if services.deviceController != nil {
+                    attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
+                                                            demoReadFailed: demoReadFailed))
+                        .padding(.top, 16)
+                }
+
                 if let assignment = SampleData.nearestAssignment(now: now) {
                     assignmentCard(assignment, now: now).padding(.top, 16)
                 } else {
@@ -42,14 +55,10 @@ struct HomeView: View {
                         .kitCard()
                         .padding(.top, 16)
                 }
-                if services.deviceController != nil {
-                    attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
-                                                            demoReadFailed: demoReadFailed))
-                        .padding(.top, 16)
-                }
-                todaySection(info, now: now).padding(.top, 32)
-                timetableEntry.padding(.top, 32)
-                hopeEntry.padding(.top, 16)
+
+                weatherCard(now: now).padding(.top, 16)
+
+                hopeEntry.padding(.top, 32)
                 chiebukuroPreviews
                 // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
                 levelSection(info).padding(.top, 32)
