@@ -4,6 +4,26 @@ import SwiftUI
 // 保存と端末どうしの同期は QuestionBoardService（PR 24）が持つ。画面は読むのと、操作を渡すだけ。
 // スマホの通知としては届かない。アプリの中のお知らせだけ。
 
+private enum BoardPostToDelete {
+    case question(UUID)
+    case answer(UUID)
+}
+
+private extension View {
+    func confirmBoardDeletion(_ pending: Binding<BoardPostToDelete?>,
+                              delete: @escaping (BoardPostToDelete) -> Void) -> some View {
+        alert("削除しますか？", isPresented: Binding(
+            get: { pending.wrappedValue != nil },
+            set: { if !$0 { pending.wrappedValue = nil } }
+        ), presenting: pending.wrappedValue) { post in
+            Button("削除", role: .destructive) { delete(post) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("近くの端末からも見えなくなります。元に戻せません。")
+        }
+    }
+}
+
 // MARK: - 右上のベル
 
 /// 右上のベル。未読があれば数を赤い丸で出す。
@@ -113,6 +133,8 @@ struct ChiebukuroView: View {
     @State private var mode: Mode = .ask
     @State private var mineFilter: MineFilter = .all
     @State private var answerFilter: AnswerFilter = .all
+    @State private var pendingDeletion: BoardPostToDelete?
+    @State private var deletionError: String?
 
     enum Mode: String, CaseIterable, Identifiable {
         case ask = "質問する", answer = "回答する"
@@ -155,6 +177,9 @@ struct ChiebukuroView: View {
                 case .answer: answerSection(all.filter { $0.canReply && (me == nil || $0.question.authorID != me) })
                 }
 
+                if let deletionError {
+                    Text(deletionError).font(.footnote).foregroundColor(.red).padding(.top, 8)
+                }
                 Text(syncNote)
                     .font(.system(size: 12)).foregroundColor(Theme.sub)
                     .padding(.top, 16)
@@ -166,6 +191,7 @@ struct ChiebukuroView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("質問箱！（仮）")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmBoardDeletion($pendingDeletion, delete: deletePost)
     }
 
     private var searchField: some View {
@@ -226,7 +252,7 @@ struct ChiebukuroView: View {
                           message: mine.isEmpty && query.isEmpty ? "聞きたいことがあったら、上のボタンから質問してみよう" : "絞り込みやことばを変えてみてね")
                     .padding(.top, 16)
             } else {
-                list(shown, isMine: true)
+                myQuestions(shown)
             }
         }
     }
@@ -297,12 +323,29 @@ struct ChiebukuroView: View {
         .padding(.horizontal, -Theme.padding)
     }
 
-    private func list(_ items: [BoardQuestionDetail], isMine: Bool) -> some View {
+    private func myQuestions(_ items: [BoardQuestionDetail]) -> some View {
         VStack(spacing: 12) {
             ForEach(items) { d in
-                Button { chrome.push(.question(d.id)) } label: { QuestionCard(detail: d, isMine: isMine) }
+                Button { chrome.push(.question(d.id)) } label: { QuestionCard(detail: d, isMine: true) }
                     .buttonStyle(.tap)
+                    .contextMenu {
+                        Button("質問を削除", role: .destructive) { pendingDeletion = .question(d.id) }
+                    }
             }
+        }
+    }
+
+    private func deletePost(_ post: BoardPostToDelete) {
+        guard case .question(let id) = post else { return }
+        do {
+            try services.prepareBoardPlayer()
+            try services.questionBoard.deleteQuestion(questionID: id)
+            deletionError = nil
+            chrome.toast("質問を削除しました")
+        } catch QuestionBoardError.playerUnavailable {
+            deletionError = "先にニックネームを登録してください。"
+        } catch {
+            deletionError = "保存できませんでした。"
         }
     }
 
@@ -431,21 +474,44 @@ struct QuestionDetailView: View {
     @EnvironmentObject private var chrome: AppChrome
     @State private var reply = ""
     @State private var error: String?
+    @State private var pendingDeletion: BoardPostToDelete?
+    @State private var deletionError: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let detail = try? services.questionBoard.detail(questionID: questionID)
         ScrollView {
+            // 削除の失敗は、ツールバーから操作しても見えるように画面の上に出す
+            if let deletionError {
+                Text(deletionError).font(.footnote).foregroundColor(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.padding)
+                    .padding(.top, 8)
+            }
             if let detail {
                 content(detail)
             } else {
                 EmptyNote(icon: "questionmark.bubble", title: "質問が見つかりません",
-                          message: "まだこの端末に届いていない可能性があります")
+                          message: "削除されたか、まだこの端末に届いていない可能性があります")
                     .padding(.top, 48)
             }
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("質問")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let detail, detail.question.authorID == services.questionBoard.currentPlayerID {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button("質問を削除", role: .destructive) { pendingDeletion = .question(detail.id) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("質問の操作")
+                }
+            }
+        }
+        .confirmBoardDeletion($pendingDeletion, delete: deletePost)
     }
 
     private func content(_ d: BoardQuestionDetail) -> some View {
@@ -496,6 +562,15 @@ struct QuestionDetailView: View {
                                 Text(answer.authorName).font(.system(size: 13, weight: .medium)).foregroundColor(Theme.ink)
                                 Spacer()
                                 Text(JST.dayTime(answer.createdAt)).font(.num(12, weight: .regular)).foregroundColor(Theme.faint)
+                                if let playerID = services.questionBoard.currentPlayerID,
+                                   answer.authorizedDeletionAuthors(questionAuthorID: d.question.authorID).contains(playerID) {
+                                    Menu {
+                                        Button("回答を削除", role: .destructive) { pendingDeletion = .answer(answer.id) }
+                                    } label: {
+                                        Image(systemName: "ellipsis.circle")
+                                    }
+                                    .accessibilityLabel("回答の操作")
+                                }
                             }
                             Text(answer.body).font(.system(size: 15)).foregroundColor(Theme.ink).lineSpacing(4)
                         }
@@ -533,6 +608,30 @@ struct QuestionDetailView: View {
         .padding(.horizontal, Theme.padding)
         .padding(.top, 8)
         .padding(.bottom, 32)
+    }
+
+    private func deletePost(_ post: BoardPostToDelete) {
+        do {
+            try services.prepareBoardPlayer()
+            switch post {
+            case .question(let id):
+                try services.questionBoard.deleteQuestion(questionID: id)
+                deletionError = nil
+                // 開いた元の画面（ホーム・お知らせ・知恵袋）に戻る
+                dismiss()
+                chrome.toast("質問を削除しました")
+            case .answer(let id):
+                try services.questionBoard.deleteAnswer(answerID: id)
+                deletionError = nil
+                chrome.toast("回答を削除しました")
+            }
+        } catch QuestionBoardError.playerUnavailable {
+            deletionError = "先にニックネームを登録してください。"
+        } catch QuestionBoardError.questionNotFound, QuestionBoardError.answerNotFound {
+            deletionError = "すでに削除されたか、見つかりませんでした。"
+        } catch {
+            deletionError = "削除できませんでした。"
+        }
     }
 
     private func deadlineText(_ d: BoardQuestionDetail) -> String {

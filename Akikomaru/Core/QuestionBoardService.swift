@@ -91,6 +91,41 @@ final class QuestionBoardService {
         if changed { didSaveRecord() }
     }
 
+    func deleteQuestion(questionID: UUID) throws {
+        try deletePost(targetID: questionID) { state in
+            guard case .question(let question)? = state.records[questionID] else { throw QuestionBoardError.questionNotFound }
+            return [question.authorID]
+        }
+    }
+
+    func deleteAnswer(answerID: UUID) throws {
+        try deletePost(targetID: answerID) { state in
+            guard case .answer(let answer)? = state.records[answerID] else { throw QuestionBoardError.answerNotFound }
+            if case .question(let question)? = state.records[answer.questionID] {
+                return answer.authorizedDeletionAuthors(questionAuthorID: question.authorID)
+            }
+            return answer.authorizedDeletionAuthors(questionAuthorID: nil)
+        }
+    }
+
+    private func deletePost(targetID: UUID, authorizedAuthors: (BoardState) throws -> Set<PlayerID>) throws {
+        let player = try requirePlayer()
+        let date = now()
+        let changed = try store.update(shouldSave: { $0 }) { state in
+            let authors = try authorizedAuthors(state)
+            guard authors.contains(player.id) else { throw QuestionBoardError.notAuthor }
+            let alreadyDeleted = state.records.values.contains { record in
+                guard case .deletion(let deletion) = record else { return false }
+                return deletion.targetID == targetID && authors.contains(deletion.authorID)
+            }
+            guard !alreadyDeleted else { return false }
+            let deletion = BoardDeletion(id: UUID(), targetID: targetID, authorID: player.id, createdAt: date)
+            append(.deletion(deletion), to: &state)
+            return true
+        }
+        if changed { didSaveRecord() }
+    }
+
     func expertiseTags() throws -> [String] { try store.load().expertiseTags }
 
     func expertiseGenres() throws -> [String] {

@@ -25,6 +25,7 @@ final class AppServices: ObservableObject {
     let quest: any QuestControlling
     let ranking: RankingStore
     let history: HistoryStore
+    let hostRecruits: HostRecruitStore
     let demo: DemoStore
     let featureFlags: FeatureFlagsStore
     let questionBoard: QuestionBoardService
@@ -82,6 +83,7 @@ final class AppServices: ObservableObject {
         history = store.history
         demo = store.demo
         attendance = AttendanceStore(directory: directory)
+        hostRecruits = HostRecruitStore(directory: directory)
         featureFlags = store.flags
         questionBoard = QuestionBoardService(directory: directory, loadPlayer: store.players.player)
         weather = WeatherLoader(directory: directory)

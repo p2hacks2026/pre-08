@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// S15 ホストの作成（F11、仮実装）。すべての欄を操作できるが、保存しない。
+/// S15 ホストの作成（F11、端末内保存）。
 struct HostCreateView: View {
     @EnvironmentObject private var chrome: AppChrome
+    @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
 
     @State private var title = ""
@@ -12,6 +13,7 @@ struct HostCreateView: View {
     @State private var bodyText = ""
     @State private var capacity = 4
     @State private var grades: Set<Int> = [1, 2, 3, 4]
+    @State private var saveError: String?
 
     var body: some View {
         ScrollView {
@@ -76,14 +78,15 @@ struct HostCreateView: View {
                     }
                 }
 
-                PrimaryButton(title: "投稿する") {
-                    chrome.toast("プロトタイプのため保存されません")
-                    dismiss()
+                if let saveError {
+                    Text(saveError).font(.system(size: 14)).foregroundColor(Theme.rose2)
                 }
-                .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                PrimaryButton(title: "投稿する", action: post)
+                .disabled(BoardInput.text(title).isEmpty)
                 .padding(.top, 8)
 
-                Text("学年の指定は画面だけで、保存も反映もしません（仮実装）")
+                Text("募集はこの端末にだけ保存され、近くの人には届きません（仮実装）")
                     .font(.system(size: 12)).foregroundColor(Theme.sub)
             }
             .padding(.horizontal, Theme.padding)
@@ -94,6 +97,22 @@ struct HostCreateView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("募集をつくる")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func post() {
+        let recruit = HostRecruit(id: UUID(), title: BoardInput.text(title), place: BoardInput.text(place),
+                                  category: category.rawValue, body: BoardInput.text(bodyText), startsAt: date,
+                                  capacity: capacity, grades: grades.sorted(), createdAt: Date())
+        do {
+            try services.hostRecruits.add(recruit)
+            services.objectWillChange.send()
+            dismiss()
+            chrome.toast("募集を投稿しました（この端末だけに保存）")
+        } catch is HostRecruitStore.ValidationError {
+            saveError = "タイトルまたは本文が長すぎます"
+        } catch {
+            saveError = "募集を保存できませんでした"
+        }
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

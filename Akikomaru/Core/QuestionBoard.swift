@@ -19,6 +19,12 @@ struct BoardAnswer: Codable, Equatable, Identifiable {
     let authorName: String
     let body: String
     let createdAt: Date
+
+    func authorizedDeletionAuthors(questionAuthorID: PlayerID?) -> Set<PlayerID> {
+        var authors: Set<PlayerID> = [authorID]
+        if let questionAuthorID { authors.insert(questionAuthorID) }
+        return authors
+    }
 }
 
 struct BoardResolution: Codable, Equatable, Identifiable {
@@ -28,16 +34,25 @@ struct BoardResolution: Codable, Equatable, Identifiable {
     let createdAt: Date
 }
 
+struct BoardDeletion: Codable, Equatable {
+    let id: UUID
+    let targetID: UUID
+    let authorID: PlayerID
+    let createdAt: Date
+}
+
 enum BoardRecord: Codable, Equatable, Identifiable {
     case question(BoardQuestion)
     case answer(BoardAnswer)
     case resolution(BoardResolution)
+    case deletion(BoardDeletion)
 
     var id: UUID {
         switch self {
         case .question(let value): return value.id
         case .answer(let value): return value.id
         case .resolution(let value): return value.id
+        case .deletion(let value): return value.id
         }
     }
 }
@@ -94,6 +109,8 @@ enum QuestionBoardError: Error, Equatable {
     case questionNotFound
     case repliesClosed
     case notQuestionAuthor
+    case answerNotFound
+    case notAuthor
 }
 
 enum BoardInput {
@@ -132,20 +149,27 @@ struct BoardProjection {
         var questions: [BoardQuestion] = []
         var answers: [UUID: [BoardAnswer]] = [:]
         var resolutions: [UUID: [BoardResolution]] = [:]
+        var deletionAuthors: [UUID: Set<PlayerID>] = [:]
         for record in state.records.values {
             switch record {
             case .question(let question): questions.append(question)
             case .answer(let answer): answers[answer.questionID, default: []].append(answer)
             case .resolution(let resolution): resolutions[resolution.questionID, default: []].append(resolution)
+            case .deletion(let deletion): deletionAuthors[deletion.targetID, default: []].insert(deletion.authorID)
             }
         }
-        self.questions = questions.sorted { ($0.createdAt, $0.id.uuidString) > ($1.createdAt, $1.id.uuidString) }
+        self.questions = questions
+            .filter { deletionAuthors[$0.id]?.contains($0.authorID) != true }
+            .sorted { ($0.createdAt, $0.id.uuidString) > ($1.createdAt, $1.id.uuidString) }
             .map { question in
                 let resolvedAt = resolutions[question.id]?.lazy
                     .filter { $0.authorID == question.authorID && $0.createdAt >= question.createdAt }
                     .map(\.createdAt).min()
                 let replies = (answers[question.id] ?? []).filter { answer in
-                    answer.createdAt >= question.createdAt && answer.createdAt < question.expiresAt
+                    let authorizedAuthors = answer.authorizedDeletionAuthors(questionAuthorID: question.authorID)
+                    let deletions = deletionAuthors[answer.id] ?? []
+                    return deletions.isDisjoint(with: authorizedAuthors)
+                        && answer.createdAt >= question.createdAt && answer.createdAt < question.expiresAt
                         && (resolvedAt.map { answer.createdAt < $0 } ?? true)
                 }
                 .sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
@@ -179,8 +203,9 @@ struct QuestionBoardStore {
 
     func load() throws -> BoardState { try file.read(defaultValue: BoardState()) }
 
-    func update<T>(_ change: (inout BoardState) throws -> T) throws -> T {
-        try file.update(defaultValue: BoardState(), change)
+    func update<T>(shouldSave: (T) -> Bool = { _ in true },
+                   _ change: (inout BoardState) throws -> T) throws -> T {
+        try file.update(defaultValue: BoardState(), shouldSave: shouldSave, change)
     }
 
     func importRecords(_ records: [BoardRecord]) throws -> (changed: Bool, rejectedIDs: [UUID]) {

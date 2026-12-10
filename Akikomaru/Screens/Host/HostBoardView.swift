@@ -1,11 +1,18 @@
 import SwiftUI
 
 /// S14 ホストの掲示板（F11、仮実装）。
-/// サンプルの募集一覧、カテゴリの絞り込み（サンプルで動く）、検索欄・「気になる」・共有は置くだけ。
+/// 端末に保存した募集とサンプルを表示し、カテゴリで絞り込む。
 struct HostBoardView: View {
     @EnvironmentObject private var chrome: AppChrome
+    @EnvironmentObject private var services: AppServices
     @State private var filter: FrontendSamples.Category?
     @State private var keyword = ""
+    @State private var pendingDeletion: UUID?
+
+    /// 読み込めないときは nil（自分の募集が黙って消えたように見せないため、画面に知らせる）
+    private var ownRecruits: [HostRecruit]? {
+        try? services.hostRecruits.load()
+    }
 
     private var list: [FrontendSamples.Recruit] {
         guard let filter else { return FrontendSamples.recruits }
@@ -13,6 +20,8 @@ struct HostBoardView: View {
     }
 
     var body: some View {
+        let loaded = ownRecruits
+        let mine = (loaded ?? []).filter { filter == nil || $0.category == filter?.rawValue }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PrimaryButton(title: "募集をつくる", systemImage: "plus") { chrome.push(.hostCreate) }
@@ -41,6 +50,30 @@ struct HostBoardView: View {
                 .padding(.horizontal, -Theme.padding)
                 .padding(.top, 16)
 
+                if loaded == nil {
+                    Text("あなたの募集を読み込めませんでした。アプリを開き直してください。")
+                        .font(.footnote).foregroundColor(.red)
+                        .padding(.top, 24)
+                }
+                if !mine.isEmpty {
+                    SectionHeader(title: "あなたの募集")
+                        .padding(.top, 24)
+                    VStack(spacing: 16) {
+                        ForEach(mine) { stored in
+                            if let recruit = services.hostRecruitCard(stored) {
+                                NavigationLink(value: Route.hostDetail(recruit.id)) {
+                                    RecruitCard(recruit: recruit)
+                                }
+                                .buttonStyle(.tap)
+                                .contextMenu {
+                                    Button("募集を削除", role: .destructive) { pendingDeletion = stored.id }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+
                 Text("\(list.count)件・開始が近い順")
                     .font(.num(14, weight: .regular)).foregroundColor(Theme.sub)
                     .padding(.top, 24)
@@ -56,7 +89,7 @@ struct HostBoardView: View {
                 .padding(.top, 8)
                 .animation(.easeOut(duration: 0.2), value: filter)
 
-                Text("募集はサンプルです。投稿はほかの端末に届きません（仮実装）")
+                Text("ほかの人の募集はサンプルです。投稿はほかの端末に届きません（仮実装）")
                     .font(.system(size: 12)).foregroundColor(Theme.sub)
                     .padding(.top, 16)
             }
@@ -65,6 +98,9 @@ struct HostBoardView: View {
             .padding(.bottom, 32)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .confirmHostRecruitDeletion($pendingDeletion) { id in
+            chrome.deleteHostRecruit(id, services: services)
+        }
     }
 }
 
@@ -83,10 +119,12 @@ struct RecruitCard: View {
                 .font(.system(size: 16, weight: .bold)).foregroundColor(Theme.ink)
                 .multilineTextAlignment(.leading)
                 .padding(.top, 8)
-            Text(recruit.activity).font(.system(size: 14)).foregroundColor(Theme.sub).padding(.top, 8)
+            if !recruit.activity.isEmpty {
+                Text(recruit.activity).font(.system(size: 14)).foregroundColor(Theme.sub).padding(.top, 8)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
-                Label("\(recruit.start)–\(recruit.end)", systemImage: "clock")
+                Label(recruit.end.isEmpty ? recruit.start : "\(recruit.start)–\(recruit.end)", systemImage: "clock")
                 Label(recruit.location, systemImage: "mappin.and.ellipse")
             }
             .font(.num(14, weight: .regular))
@@ -110,6 +148,48 @@ struct RecruitCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .kitCard()
+    }
+}
+
+extension AppServices {
+    func hostRecruitCard(_ recruit: HostRecruit) -> FrontendSamples.Recruit? {
+        guard let category = FrontendSamples.Category(rawValue: recruit.category) else { return nil }
+        let level: Int
+        if case .home(let info) = quest.state { level = info.level } else { level = 1 }
+        let grades = recruit.grades.map { "\($0)年" }.joined(separator: "・")
+        return FrontendSamples.Recruit(
+            id: "mine-\(recruit.id.uuidString)", title: recruit.title, host: displayNickname, hostLevel: level,
+            category: category, activity: "", location: recruit.place, start: JST.dayTime(recruit.startsAt),
+            end: "", current: 1, capacity: recruit.capacity, body: recruit.body, members: [displayNickname],
+            grades: grades.isEmpty ? "指定なし" : grades, postedAgo: JST.dayTime(recruit.createdAt)
+        )
+    }
+}
+
+extension View {
+    func confirmHostRecruitDeletion(_ pending: Binding<UUID?>, delete: @escaping (UUID) -> Void) -> some View {
+        alert("削除しますか？", isPresented: Binding(
+            get: { pending.wrappedValue != nil },
+            set: { if !$0 { pending.wrappedValue = nil } }
+        ), presenting: pending.wrappedValue) { id in
+            Button("削除", role: .destructive) { delete(id) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("元に戻せません。")
+        }
+    }
+}
+
+extension AppChrome {
+    func deleteHostRecruit(_ id: UUID, services: AppServices, onSuccess: () -> Void = {}) {
+        do {
+            try services.hostRecruits.delete(id: id)
+            services.objectWillChange.send()
+            onSuccess()
+            toast("募集を削除しました")
+        } catch {
+            toast("募集を削除できませんでした")
+        }
     }
 }
 

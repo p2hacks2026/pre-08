@@ -1,7 +1,8 @@
 import Foundation
 
 enum BoardSyncMessage: Codable, Equatable {
-    static let version = 1
+    // 版 2: 削除の記録。版 3: 質問の投稿者による回答の削除（版 2 の端末は受け取っても反映しないため分ける）。
+    static let version = 3
 
     case batch(id: UUID, records: [BoardRecord], isLast: Bool)
     case acknowledgement(UUID)
@@ -191,6 +192,9 @@ final class QuestionBoardSync {
             return BoardInput.validText(answer.body, maxBytes: 12_000)
         case .resolution:
             return true
+        case .deletion(let deletion):
+            // UUID decoding validates the format of both IDs.
+            return deletion.id != deletion.targetID && deletion.createdAt.timeIntervalSinceReferenceDate.isFinite
         }
     }
 }
