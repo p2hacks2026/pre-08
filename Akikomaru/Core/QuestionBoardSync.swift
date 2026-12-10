@@ -1,7 +1,7 @@
 import Foundation
 
 enum BoardSyncMessage: Codable, Equatable {
-    static let version = 1
+    static let version = 2
 
     case batch(id: UUID, records: [BoardRecord], isLast: Bool)
     case acknowledgement(UUID)
@@ -191,6 +191,9 @@ final class QuestionBoardSync {
             return BoardInput.validText(answer.body, maxBytes: 12_000)
         case .resolution:
             return true
+        case .deletion(let deletion):
+            // UUID decoding validates the format of both IDs.
+            return deletion.id != deletion.targetID && deletion.createdAt.timeIntervalSinceReferenceDate.isFinite
         }
     }
 }
