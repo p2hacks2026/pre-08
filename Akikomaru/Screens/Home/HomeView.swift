@@ -28,6 +28,7 @@ struct HomeView: View {
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
+                weatherCard(now: now).padding(.top, 16)
                 classPeriodsCard(now: now)
                 questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
@@ -146,6 +147,66 @@ struct HomeView: View {
             .buttonStyle(.tap)
             .accessibilityLabel("プロフィール")
         }
+    }
+
+    private func weatherCard(now: Date) -> some View {
+        let forecast = services.weather.forecast
+        let upcoming = forecast?.upcoming(from: now) ?? []
+        let hours = upcoming.isEmpty ? Array(forecast?.hours.suffix(5) ?? []) : upcoming
+
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("函館の天気")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                if upcoming.isEmpty || services.weather.lastFailed {
+                    Text("天気を取得できません")
+                        .font(.system(size: 14))
+                        .foregroundColor(Theme.sub)
+                }
+                if let forecast, !hours.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(hours, id: \.time) { hour in
+                            weatherHour(hour)
+                        }
+                    }
+                    Text("\(JST.format(forecast.fetchedAt, "H時m分"))の予報")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.sub)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .kitCard()
+
+            Text("天気: Open-Meteo.com")
+                .font(.system(size: 12))
+                .foregroundColor(Theme.sub)
+        }
+    }
+
+    private func weatherHour(_ hour: HourlyWeather) -> some View {
+        let temperature = hour.temperature.map { value in
+            let rounded = value.rounded()
+            return String(format: "%.0f°", rounded == 0 ? 0 : rounded)
+        } ?? "—"
+
+        return VStack(spacing: 8) {
+            Text(JST.format(hour.time, "H時"))
+                .foregroundColor(Theme.sub)
+            Image(systemName: WeatherCode.symbol(hour.code))
+                .font(.system(size: 18))
+                .accessibilityLabel(Text(WeatherCode.label(hour.code)))
+            Text(temperature)
+                .font(.system(size: 16, weight: .semibold))
+            if let probability = hour.precipitationProbability {
+                Text("\(probability)%")
+                    .foregroundColor(Theme.sub)
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundColor(Theme.ink)
+        .frame(maxWidth: .infinity)
     }
 
     private func classPeriodsCard(now: Date) -> some View {
