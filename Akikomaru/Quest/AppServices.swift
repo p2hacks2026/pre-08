@@ -47,6 +47,24 @@ final class AppServices: ObservableObject {
         objectWillChange.send()
         return saved
     }
+    enum RenameError: Error { case busy }
+
+    /// ニックネームを変える（ホームにいるときだけ）。
+    func saveNickname(_ input: String) throws {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw PlayerStore.NicknameError.empty }
+        guard name.count <= Rules.maximumNicknameLength else { throw PlayerStore.NicknameError.tooLong }
+        guard name != displayNickname else { return }
+        if let device {
+            guard device.rename(name) else { throw RenameError.busy }
+        } else if let mock = quest as? MockQuestController {
+            guard case .home = mock.state else { throw RenameError.busy }
+            if try players.player() != nil { try players.updateNickname(name) }
+            mock.setNickname(name)
+        }
+        objectWillChange.send()
+    }
+
     /// 知恵袋に書き込む前に、この端末のプレイヤーを用意する（Mockでは初回起動で保存されないため）。
     func prepareBoardPlayer() throws {
         if device == nil, try players.player() == nil, !displayNickname.isEmpty {

@@ -7,6 +7,8 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let floors = [1, 3]
     public static let demoStartXP = 25
     public static let maximumProfileTags = 5
+    /// ニックネームの最大文字数（オンボーディングと同じ）
+    public static let maximumNicknameLength = 12
     public static let maximumProfileTagLength = 20
     public static let maximumProfileBioLength = 200
 
