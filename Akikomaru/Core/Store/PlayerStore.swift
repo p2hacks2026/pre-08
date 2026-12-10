@@ -8,7 +8,11 @@ public struct PlayerStore {
     }
 
     public func player() throws -> Player? {
-        try file.read(defaultValue: StoredData()).player
+        var player = try file.read(defaultValue: StoredData()).player
+        if let profile = player?.profile {
+            player?.profile = ProfileFields.migratingLegacyProfile(profile)
+        }
+        return player
     }
 
     @discardableResult
@@ -17,9 +21,25 @@ public struct PlayerStore {
     }
 
     @discardableResult
+    public func updateProfile(_ fields: ProfileFields) throws -> ProfileFields {
+        let cleaned = try fields.validated()
+        return try file.update(defaultValue: StoredData()) { data in
+            guard var player = data.player else { throw HistoryStore.RecordError.playerMissing }
+            player.profile = cleaned.sharedProfile
+            player.profileBio = cleaned.bio.isEmpty ? nil : cleaned.bio
+            data.player = player
+            return player.profileFields
+        }
+    }
+
+    @discardableResult
     func create(id: PlayerID, nickname: String) throws -> Player {
         try file.update(defaultValue: StoredData()) { data in
-            if let player = data.player { return player }
+            if var player = data.player {
+                player.profile = ProfileFields.migratingLegacyProfile(player.profile)
+                data.player = player
+                return player
+            }
             let player = Player(id: id, nickname: nickname,
                                 profile: SampleData.profile(for: nickname), totalXP: 0)
             data.player = player

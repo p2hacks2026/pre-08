@@ -7,7 +7,7 @@ struct ResultView: View {
     let result: ResultInfo
 
     private var partners: [PartnerDisplay] {
-        let profile = services.samples.profile(for: services.displayNickname)
+        let profile = result.myProfile ?? services.profileFields.sharedProfile
         return result.partners.map { PartnerDisplay(partner: $0, myProfile: profile) }
     }
 

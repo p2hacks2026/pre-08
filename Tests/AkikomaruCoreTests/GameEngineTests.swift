@@ -62,6 +62,19 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(round[id].points.total, total, file: file, line: line)
     }
 
+    func testMatchingFacultyAndTagAwardTwoCommonItems() throws {
+        let bar = Participant(nickname: "A", profile: ProfileFields(faculty: "情報", grade: "1年",
+                                                                     bio: "同じひとこと", tags: ["ゲーム"]).sharedProfile)
+        let dot = Participant(nickname: "B", profile: ProfileFields(faculty: "情報", grade: "2年",
+                                                                     bio: "同じひとこと", tags: ["ゲーム"]).sharedProfile)
+        var rng = SeededGenerator()
+        let engine = try GameEngine(participants: [bar, dot], kind: .realtime, startedAt: start, rng: &rng)
+        var game = Round(engine: engine, lineup: [bar, dot])
+        game.touch(bar.id, dot.id)
+        XCTAssertEqual(game[bar.id].points.commonBonus, 10)
+        XCTAssertEqual(game[dot.id].points.commonBonus, 10)
+    }
+
     func testU1_questionAndDot() throws {
         var game = try round(3)
         let question = game.ids(.question)[0]

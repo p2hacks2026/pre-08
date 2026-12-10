@@ -45,7 +45,9 @@ final class QuestController: ObservableObject, QuestControlling {
          store: StoreResultSink? = nil) {
         self.store = store
         let savedPlayer = try? store?.players.player()
-        service = ParticipantService(id: savedPlayer?.id ?? playerID)
+        service = ParticipantService(id: savedPlayer?.id ?? playerID) {
+            (try? store?.players.player())?.profileFields.sharedProfile ?? [:]
+        }
         if let resultSink { sink = resultSink }
         else if let store { sink = store }
         else { sink = InMemoryResultSink() }
@@ -221,6 +223,19 @@ final class QuestController: ObservableObject, QuestControlling {
         if !service.nickname.isEmpty { service.foreground() }
     }
 
+    func refreshAttendanceXP() {
+        guard let store else { return }
+        if save({
+            if service.demo {
+                demoXP = try store.demo.load().totalXP
+            } else {
+                service.xp = try store.players.player()?.totalXP ?? baseXP
+            }
+        }), case .home = state {
+            showHome()
+        }
+    }
+
     private func nextOccurrence(at date: Date) -> Schedule.Occurrence {
         guard debugSchedule else { return Schedule.next(from: date) }
         let interval = Rules.debugSlotInterval
@@ -379,7 +394,8 @@ final class QuestController: ObservableObject, QuestControlling {
         let value = entry.result.value
         state = .result(.init(role: value.role, reason: value.reason, breakdown: value.breakdown,
                               total: value.total, levelBefore: value.levelBefore, levelAfter: value.levelAfter,
-                              partners: value.partners, isProvisional: entry.provisional))
+                              partners: value.partners, isProvisional: entry.provisional,
+                              myProfile: entry.result.session.participants.first { $0.id == service.playerID }?.profile))
         service.didShowLocalResult(for: session)
     }
 
@@ -411,6 +427,7 @@ final class QuestController: ObservableObject, QuestControlling {
             let announced = service.priorCompletions
             save {
                 service.xp = try store.players.player()?.totalXP ?? baseXP
+                if metadata.isDemo { demoXP = try store.demo.load().totalXP }
                 try refreshHistory()
             }
             // 完成回数は sessionResults を受け取ってから知らせる。sessionResults が先に届き、自分の保存が

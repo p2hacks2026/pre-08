@@ -31,6 +31,9 @@ final class ParticipantService: ObservableObject {
     @Published private(set) var isAnnouncingStart = false
 
     private let id: PlayerID
+    private let loadProfile: () -> [String: String]
+    private var sentProfile: [String: String]?
+    private var receivedProfiles: [PlayerID: [String: String]] = [:]
     private let link: PeerLink
     private let ranging = QuestRanging()
     private var hostedRounds: [String: CoordinatorService] = [:]
@@ -118,6 +121,7 @@ final class ParticipantService: ObservableObject {
         manualWaitingSince = nil
         lineupSizes = [:]
         waitingCount = 0
+        if sessionID == nil { sentProfile = nil }
         publishNickname()
     }
 
@@ -195,6 +199,8 @@ final class ParticipantService: ObservableObject {
         for action in actions {
             switch action {
             case let .acknowledge(ack):
+                // MPC の同じ相手への信頼送信は順序が保たれ、親機には hello が lineupAck より先に届く。
+                send(helloMessage(), to: ack.host)
                 send(.init(sessionID: ack.session, body: .lineupAck(startingXP: xp)), to: ack.host)
             case let .withdraw(ack):
                 send(.init(sessionID: ack.session, body: .lineupWithdraw), to: ack.host)
@@ -251,7 +257,7 @@ final class ParticipantService: ObservableObject {
         let occurrence = joined
         sessions[session] = Session(id: session, kind: .realtime, slot: occurrence?.slot,
                                     startedAt: occurrence?.startAt ?? Date(), participants: [
-                                        Participant(id: id, nickname: name, profile: SampleData.profile(for: name))
+                                        Participant(id: id, nickname: name, profile: loadProfile())
                                     ])
         resetEntry()
         let points = PointBreakdown(participation: Rules.realtime.participationAward)
@@ -322,7 +328,8 @@ final class ParticipantService: ObservableObject {
 
     private var manualPeers: [PeerMessage.Hello] { eligiblePeers.filter { $0.joinedSlot == nil } }
 
-    init(id: PlayerID = UUID()) {
+    init(id: PlayerID = UUID(), loadProfile: @escaping () -> [String: String] = { [:] }) {
+        self.loadProfile = loadProfile
         // 仕様外: 保存を伴わない試験のため、アプリを開き直すと端末 ID を作り直す。
         self.id = id
         choice = LineupChoice(own: id)
@@ -357,6 +364,7 @@ final class ParticipantService: ObservableObject {
         link.stop()
         questionBoard?.sync.disconnectAll()
         peers.removeAll()
+        receivedProfiles.removeAll()
         syncedPeers.removeAll()
         pendingLedger.removeAll()
         peerSessions.removeAll()
@@ -368,7 +376,10 @@ final class ParticipantService: ObservableObject {
     }
 
     func publishNickname() {
-        for peer in link.connected.keys { sendHello(to: peer) }
+        let connected = link.connected.keys
+        guard !connected.isEmpty else { return }
+        let message = helloMessage()
+        for peer in connected { send(message, to: peer) }
     }
 
     func startManually(practice: Bool = false) {
@@ -412,17 +423,19 @@ final class ParticipantService: ObservableObject {
             failHosting("開始できる参加者がそろっていません", occurrence: occurrence)
             return
         }
-        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: SampleData.profile(for: name), priorCompletions: priorCompletions)]
+        let isDemo = demo && occurrence == nil
+        let ownProfile = sentProfile ?? loadProfile()
+        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil,
+                                      profile: ownProfile, priorCompletions: priorCompletions)]
             + candidates.sorted { HostElection.isPreferred($0.id, over: $1.id) }
         let participants = names.map {
-            // 共通点は各端末が hello で送ったプロフィール（F9 のサンプル）で採点する。
-            Participant(id: $0.id, nickname: $0.nickname,
-                        profile: $0.profile,
-                        startingXP: $0.id == id ? xp : startingXP[$0.id] ?? 0)
+            let profile = isDemo ? SampleData.profile(for: $0.nickname) : (receivedProfiles[$0.id] ?? $0.profile)
+            return Participant(id: $0.id, nickname: $0.nickname, profile: profile,
+                               startingXP: $0.id == id ? xp : startingXP[$0.id] ?? 0)
         }
         do {
             let seconds = Int(ceil(max(0, occurrence?.startAt.timeIntervalSince(now) ?? 0)))
-            let service = try CoordinatorService(host: id, participants: participants, demo: demo && occurrence == nil,
+            let service = try CoordinatorService(host: id, participants: participants, demo: isDemo,
                                                  scriptedDemo: !practice,
                                                  sessionID: session, slot: occurrence?.slot,
                                                  startedAt: occurrence?.startAt ?? now,
@@ -431,7 +444,7 @@ final class ParticipantService: ObservableObject {
                 [weak self] message, recipient in
                 self?.send(message, to: recipient)
             }
-            if demo, occurrence == nil, prepareDemo?(session) == false {
+            if isDemo, prepareDemo?(session) == false {
                 failManual("デモの保存を初期化できませんでした")
                 return
             }
@@ -506,7 +519,7 @@ final class ParticipantService: ObservableObject {
 
     private func connection(_ peer: PlayerID, connected: Bool) {
         if connected {
-            sendHello(to: peer)
+            send(helloMessage(), to: peer)
             for service in hostedRounds.values {
                 service.connection(peer, connected: true, uptime: uptime, resend: false)
             }
@@ -571,11 +584,16 @@ final class ParticipantService: ObservableObject {
         lastLedgerSync = Date()
     }
 
-    private func sendHello(to peer: PlayerID) {
+    private func helloMessage() -> PeerMessage {
+        let inRound = joined != nil || choice.waitingFor != nil || choice.acknowledged != nil || sessionID != nil
+        let profile = sessionID != nil && roundIsDemo
+            ? SampleData.profile(for: name)
+            : QuestFlow.profileForHello(sentProfile: sentProfile, inRound: inRound, loadProfile: loadProfile)
+        sentProfile = profile
         let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) },
-                                      profile: SampleData.profile(for: name), priorCompletions: priorCompletions,
+                                      profile: profile, priorCompletions: priorCompletions,
                                       questionBoardVersion: questionBoard == nil ? nil : BoardSyncMessage.version)
-        send(PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello)), to: peer)
+        return PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello))
     }
 
     private func sendToMember(_ body: PeerMessage.Body, to peer: PlayerID) {
@@ -621,6 +639,7 @@ final class ParticipantService: ObservableObject {
             let isNew = peers[sender] == nil
             peerSessions[sender] = message.sessionID
             peers[sender] = hello
+            receivedProfiles[sender] = hello.profile
             questionBoard?.sync.connection(sender, connected: hello.questionBoardVersion == BoardSyncMessage.version
                                            && !hello.nickname.isEmpty)
             if isNew {
@@ -791,7 +810,15 @@ final class ParticipantService: ObservableObject {
             return
         }
         let participants = start.participants.map {
-            Participant(id: $0.id, nickname: $0.nickname, profile: SampleData.profile(for: $0.nickname))
+            let profile: [String: String]
+            if start.isDemo {
+                profile = SampleData.profile(for: $0.nickname)
+            } else if $0.id == id {
+                profile = sentProfile ?? loadProfile()
+            } else {
+                profile = receivedProfiles[$0.id] ?? [:]
+            }
+            return Participant(id: $0.id, nickname: $0.nickname, profile: profile)
         }
         let estimatedStart = Date().addingTimeInterval(TimeInterval(start.secondsUntilStart) - start.elapsed)
         sessions[session] = Session(id: session, kind: joined == nil ? .manual : .realtime,

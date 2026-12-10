@@ -94,29 +94,19 @@ extension MockQuestController.Script {
     }
 }
 
-struct SampleProfile: Hashable {
-    var faculty: String
-    var grade: String
-    var bio: String
-    var tags: [String]
-}
-
 struct PartnerDisplay: Hashable, Identifiable {
     let id: PlayerID
     let nickname: String
-    let profile: SampleProfile
+    let profile: ProfileFields
     let commonItems: [String]
 
     init(partner: PartnerSummary, myProfile: [String: String]) {
         id = partner.id
         nickname = partner.nickname
-        let sharedInterest = partner.profile["共通点"] ?? ""
-        profile = SampleProfile(
-            faculty: partner.profile["学部"] ?? "",
-            grade: partner.profile["学年"] ?? "",
-            bio: partner.profile["自己紹介"] ?? "自己紹介は未設定です",
-            tags: sharedInterest.isEmpty ? [] : [sharedInterest]
-        )
-        commonItems = !sharedInterest.isEmpty && myProfile["共通点"] == sharedInterest ? [sharedInterest] : []
+        profile = ProfileFields(sharedProfile: partner.profile)
+        commonItems = partner.profile.keys.sorted().compactMap { key in
+            guard let value = partner.profile[key], !value.isEmpty, myProfile[key] == value else { return nil }
+            return ProfileFields.tagName(for: key) ?? "\(key): \(value)"
+        }
     }
 }

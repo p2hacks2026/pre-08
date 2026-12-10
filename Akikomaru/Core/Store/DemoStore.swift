@@ -30,9 +30,27 @@ public struct DemoStore {
     public func start(sessionID: String) throws {
         try file.update(defaultValue: DemoData()) { data in
             guard data.isEnabled else { throw StateError.disabled }
+            let attendance = data.attendance
             data = DemoData()
             data.isEnabled = true
             data.sessionID = sessionID
+            data.attendance = attendance
+            data.totalXP = HistoryStore.totalXP(history: data.history, attendance: attendance,
+                                                 startingXP: Rules.demoStartXP)
+        }
+    }
+
+    @discardableResult
+    public func checkIn(on date: Date) throws -> AttendanceStore.Outcome {
+        let shouldSave: (AttendanceStore.Outcome) -> Bool = { $0.isNewAward }
+        return try file.update(defaultValue: DemoData(), shouldSave: shouldSave) { data in
+            guard data.isEnabled else { throw StateError.disabled }
+            let outcome = AttendanceStore.checkIn(at: Attendance.demoTime(on: date), records: &data.attendance)
+            if outcome.isNewAward {
+                data.totalXP = HistoryStore.totalXP(history: data.history, attendance: data.attendance,
+                                                     startingXP: Rules.demoStartXP)
+            }
+            return outcome
         }
     }
 
@@ -53,9 +71,12 @@ public struct DemoStore {
         return try file.update(defaultValue: DemoData()) { data in
             // 仕様外: 新しいデモの開始後に届いた前回の結果は破棄する。
             guard data.sessionID == session.id else { throw StateError.wrongSession }
+            let startingXP = HistoryStore.totalXP(history: [], attendance: data.attendance,
+                                                  startingXP: Rules.demoStartXP)
             let entry = try HistoryStore.upsert(session: session, result: result, contacts: contacts,
-                                                 in: &data.history, startingXP: Rules.demoStartXP)
-            data.totalXP = Scoring.xp(after: entry.result.points, startingXP: Rules.demoStartXP)
+                                                 in: &data.history, startingXP: startingXP)
+            data.totalXP = HistoryStore.totalXP(history: data.history, attendance: data.attendance,
+                                                 startingXP: Rules.demoStartXP)
             Self.merge(RankingStore.score(for: entry, player: player), into: &data.scoreEntries)
             return entry
         }

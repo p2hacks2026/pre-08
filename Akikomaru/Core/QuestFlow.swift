@@ -1,6 +1,12 @@
 import Foundation
 
 enum QuestFlow {
+    static func profileForHello(sentProfile: [String: String]?, inRound: Bool,
+                                loadProfile: () -> [String: String]) -> [String: String] {
+        if inRound, let sentProfile { return sentProfile }
+        return loadProfile()
+    }
+
     static func cancelled(now: Date, deadline: Date, committed: Bool) -> Bool {
         !committed && now.timeIntervalSince(deadline) >= Rules.startReceiptLimit
     }

@@ -8,7 +8,7 @@ struct DemoSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Toggle(isOn: Binding(get: { services.displayDemoMode }, set: { services.quest.setDemoMode($0) })) {
+                Toggle(isOn: Binding(get: { services.displayDemoMode }, set: { services.setDemoMode($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("デモモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
                         Text("デモの点は通常プレイと分けて記録します。参加端末すべてでオンにしてください。")
@@ -36,7 +36,7 @@ struct DemoSettingsView: View {
 
                 SectionHeader(title: "デモ用データ").padding(.top, 32)
                 PrimaryButton(title: "開始XP 25を適用・再会履歴を空にする", systemImage: "arrow.counterclockwise", variant: .secondary) {
-                    services.quest.applyDemoStart()
+                    services.resetDemoData()
                 }
                 .disabled(!services.displayDemoMode || !canChangeDemo)
 

@@ -6,6 +6,10 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let minimumPlayers = 2
     public static let floors = [1, 3]
     public static let demoStartXP = 25
+    public static let maximumProfileTags = 5
+    public static let maximumProfileTagLength = 20
+    public static let maximumProfileBioLength = 200
+
     public static let demoBarName = "みのり"
     public static let demoDotName = "しんのすけ"
     // 仕様外: デモは台本の3人（棒・丸・「？」）まで。
@@ -23,6 +27,21 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let disconnectGrace: TimeInterval = 60
     public static let firstLevel = 1
     public static let xpPerPoint = 1
+
+    public enum Attendance {
+        public static let latitude = 41.8419825
+        public static let longitude = 140.7670632
+        public static let radius = 300.0
+        public static let maximumAccuracy = 100.0
+        public static let maximumLocationAge: TimeInterval = 60
+        public static let locationTimeout: TimeInterval = 15
+
+        static let firstClassCutoff: (hour: Int, minute: Int, points: Int) = (9, 0, 10)
+        static let laterBands: [(hour: Int, minute: Int, points: Int)] = [
+            (9, 30, 5), (10, 30, 4), (11, 30, 3), (12, 30, 2)
+        ]
+        static let remainingPoints = 1
+    }
     private static let levelCoefficient = 5
     private static let levelOffset = 4
     static let bonusNumerator = 3

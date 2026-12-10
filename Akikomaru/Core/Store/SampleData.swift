@@ -4,7 +4,7 @@ public enum SampleData {
     // 仕様外: 比較する1項目と端末への割り当ては初回登録時のニックネームで決める。
     public static func profile(for nickname: String) -> [String: String] {
         let matchesScript = nickname == Rules.demoBarName || nickname == Rules.demoDotName
-        return ["共通点": matchesScript ? "数学総合演習Ⅰ落単" : ""]
+        return matchesScript ? ["タグ:数学総合演習Ⅰ落単": "1"] : [:]
     }
 
     public struct HostPost: Equatable, Sendable {
