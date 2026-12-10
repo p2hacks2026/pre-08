@@ -109,11 +109,13 @@ final class QuestionBoardService {
             detail.answers.last.map { BoardHomePreview.AnsweredQuestion(question: detail.question, answer: $0) }
         }.first
         let expertise = Set(data.expertiseTags.map(BoardInput.normalized))
-        let unanswered = questions.first {
+        let candidates = questions.filter {
             $0.question.authorID != player.id && $0.canReply && $0.answers.isEmpty
-                && !expertise.isDisjoint(with: $0.question.tags.map(BoardInput.normalized))
-        }?.question
-        return BoardHomePreview(myQuestion: mine, unansweredQuestion: unanswered)
+        }
+        let matching = candidates.first {
+            !expertise.isDisjoint(with: $0.question.tags.map(BoardInput.normalized))
+        }
+        return BoardHomePreview(myQuestion: mine, unansweredQuestion: (matching ?? candidates.first)?.question)
     }
 
     func notifications() throws -> [BoardNotification] {

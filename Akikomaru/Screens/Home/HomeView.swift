@@ -37,6 +37,7 @@ struct HomeView: View {
                 todaySection(info, now: now).padding(.top, 32)
                 hostEntry.padding(.top, 32)
                 chiebukuroEntry.padding(.top, 16)
+                chiebukuroPreviews
                 demoEntry.padding(.top, 16)
                 // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
                 levelSection(info).padding(.top, 32)
@@ -373,6 +374,54 @@ struct HomeView: View {
                     Text(unanswered > 0 ? "回答を待っている質問が\(unanswered)件あります" : "授業や学内のことを聞く・答える")
                         .font(.system(size: 13)).foregroundColor(Theme.sub)
                 }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
+    }
+
+    @ViewBuilder
+    private var chiebukuroPreviews: some View {
+        if let preview = try? services.questionBoard.homePreview() {
+            if let answered = preview.myQuestion {
+                chiebukuroPreviewRow(questionID: answered.questionID,
+                                     heading: "あなたの質問に回答が来ています",
+                                     title: answered.question.title) {
+                    Text(answered.answer.body).lineLimit(2)
+                    Text("回答者　\(answered.answer.authorName)")
+                }
+                .padding(.top, 8)
+            }
+            if let unanswered = preview.unansweredQuestion {
+                chiebukuroPreviewRow(questionID: unanswered.id,
+                                     heading: "回答を待っている質問",
+                                     title: unanswered.title) {
+                    if !unanswered.tags.isEmpty {
+                        Text(unanswered.tags.map { "#\($0)" }.joined(separator: " "))
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    private func chiebukuroPreviewRow<Detail: View>(questionID: UUID, heading: String, title: String,
+                                                    @ViewBuilder detail: () -> Detail) -> some View {
+        Button { chrome.push(.question(questionID)) } label: {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(heading).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.sub)
+                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                    VStack(alignment: .leading, spacing: 8) {
+                        detail()
+                    }
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.sub)
+                }
+                .multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(Theme.faint)
             }

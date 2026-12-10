@@ -298,12 +298,39 @@ final class QuestionBoardTests: XCTestCase {
         try other.postAnswer(questionID: mine, body: "回答")
         draft = QuestionDraft(title: "他の人の質問", body: "本文", tags: ["Ｓｗｉｆｔ"])
         let unanswered = try other.postQuestion(draft: &draft)
-        XCTAssertNil(try board.homePreview().unansweredQuestion)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, unanswered)
         try board.setExpertiseTags([" Swift ", "swift"])
         XCTAssertEqual(try board.expertiseTags(), ["Swift"])
         XCTAssertEqual(try board.homePreview().myQuestion?.questionID, mine)
         XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, unanswered)
         clock.date = clock.date.addingTimeInterval(168 * 60 * 60)
+        XCTAssertNil(try board.homePreview().unansweredQuestion)
+    }
+
+    @MainActor
+    func testHomePreviewPrefersMatchingUnansweredQuestionAndFallsBack() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "質問者", clock: clock)
+        let other = service(directory, player: player("他の参加者"), clock: clock)
+        try board.setExpertiseTags(["Swift"])
+
+        var draft = QuestionDraft(title: "期限切れの質問", body: "本文", tags: ["Swift"])
+        try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(168 * 60 * 60)
+
+        draft = QuestionDraft(title: "得意分野の質問", body: "本文", tags: ["Ｓｗｉｆｔ"])
+        let matching = try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(1)
+        draft = QuestionDraft(title: "ほかの分野の質問", body: "本文", tags: ["数学"])
+        let fallback = try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(1)
+        draft = QuestionDraft(title: "自分の質問", body: "本文", tags: ["Swift"])
+        try board.postQuestion(draft: &draft)
+
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, matching)
+        try board.postAnswer(questionID: matching, body: "回答")
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, fallback)
+        try board.postAnswer(questionID: fallback, body: "回答")
         XCTAssertNil(try board.homePreview().unansweredQuestion)
     }
 
