@@ -182,9 +182,12 @@ struct HomeView: View {
             .padding(16)
             .kitCard()
 
-            Text("天気: Open-Meteo.com")
-                .font(.system(size: 12))
-                .foregroundColor(Theme.sub)
+            HStack(spacing: 8) {
+                Link("天気: Open-Meteo.com", destination: Rules.Weather.sourceURL)
+                Link("CC BY 4.0", destination: Rules.Weather.licenseURL)
+            }
+            .font(.system(size: 12))
+            .foregroundColor(Theme.sub)
         }
     }
 

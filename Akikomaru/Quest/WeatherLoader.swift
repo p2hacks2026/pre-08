@@ -32,9 +32,10 @@ final class WeatherLoader: ObservableObject {
             }
             let updated = try WeatherForecast.decode(data, fetchedAt: Date())
             guard !updated.hours.isEmpty else { throw URLError(.cannotParseResponse) }
-            try store.save(updated)
             forecast = updated
             lastFailed = false
+            // 保存に失敗しても、取れた予報はそのまま出す（次に開いたときに古い予報が出るだけ）
+            try? store.save(updated)
         } catch {
             lastFailed = true
         }
