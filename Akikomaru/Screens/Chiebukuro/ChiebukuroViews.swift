@@ -119,6 +119,7 @@ struct ChiebukuroView: View {
 
     var body: some View {
         let all = (try? services.questionBoard.questions(matching: query)) ?? []
+        let expertise = (try? services.questionBoard.expertiseGenres()) ?? []
         let me = services.questionBoard.currentPlayerID
         let shown = all.filter { d in
             switch filter {
@@ -132,6 +133,13 @@ struct ChiebukuroView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+
+                if !expertise.isEmpty {
+                    Text("あなたの得意分野: \(expertise.joined(separator: "・"))")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                        .lineLimit(1)
+                        .padding(.top, 8)
+                }
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundColor(Theme.faint)
@@ -407,15 +415,14 @@ struct QuestionDetailView: View {
 
 // MARK: - 質問する
 
-/// 知恵袋に質問する。題名・本文・タグ（最大8つ）。
+/// 知恵袋に質問する。題名・本文・ジャンル（1〜3つ）。
 struct AskQuestionView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
     @State private var draft = QuestionDraft()
-    @State private var tagText = ""
     @State private var error: String?
 
-    private let suggestions = ["授業", "課題", "履修", "研究室", "学食", "サークル", "バス", "就活"]
+    private let maximumGenres = 3
 
     var body: some View {
         ScrollView {
@@ -431,13 +438,13 @@ struct AskQuestionView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("タグ（最大8つ・スペース区切り）").font(.subheadline)
-                    TextField("例: 授業 課題", text: $tagText)
-                        .textFieldStyle(.roundedBorder)
+                    Text("ジャンル（1〜3つ）").font(.subheadline)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(suggestions, id: \.self) { tag in
-                                FilterPill(title: "#\(tag)", active: tags.contains(tag)) { toggle(tag) }
+                            ForEach(Interests.questionGenres, id: \.self) { genre in
+                                let selected = draft.tags.contains(genre)
+                                FilterPill(title: genre, active: selected) { toggle(genre) }
+                                    .disabled(!selected && draft.tags.count >= maximumGenres)
                             }
                         }
                         .padding(.vertical, 4)
@@ -450,7 +457,8 @@ struct AskQuestionView: View {
                 if let error { Text(error).font(.footnote).foregroundColor(.red) }
 
                 PrimaryButton(title: "質問を投稿する", systemImage: "paperplane", action: post)
-                    .disabled(BoardInput.text(draft.title).isEmpty || BoardInput.text(draft.body).isEmpty)
+                    .disabled(draft.tags.isEmpty || BoardInput.text(draft.title).isEmpty
+                              || BoardInput.text(draft.body).isEmpty)
             }
             .padding(.horizontal, Theme.padding)
             .padding(.top, 8)
@@ -461,28 +469,24 @@ struct AskQuestionView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var tags: [String] {
-        tagText.split(whereSeparator: { $0 == " " || $0 == "　" || $0 == "," || $0 == "、" }).map(String.init)
-    }
-
-    private func toggle(_ tag: String) {
-        var list = tags
-        if let i = list.firstIndex(of: tag) { list.remove(at: i) } else { list.append(tag) }
-        tagText = list.joined(separator: " ")
+    private func toggle(_ genre: String) {
+        if let index = draft.tags.firstIndex(of: genre) {
+            draft.tags.remove(at: index)
+        } else if draft.tags.count < maximumGenres {
+            draft.tags.append(genre)
+        }
     }
 
     private func post() {
         do {
             try services.prepareBoardPlayer()
-            draft.tags = tags
             let id = try services.questionBoard.postQuestion(draft: &draft)
-            tagText = ""
             error = nil
             chrome.toast("質問を投稿しました")
             // 「質問する」の画面を、投稿した質問の詳細に置き換える
             chrome.replaceTop(with: .question(id))
         } catch QuestionBoardError.invalidInput {
-            error = "題名と本文を入れてください。タグは8つまでです。"
+            error = "題名と本文を短くし、ジャンルを1〜3つ選んでください。"
         } catch QuestionBoardError.playerUnavailable {
             error = "先にニックネームを登録してください。"
         } catch {

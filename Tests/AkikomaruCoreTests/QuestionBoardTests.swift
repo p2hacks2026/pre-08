@@ -298,13 +298,115 @@ final class QuestionBoardTests: XCTestCase {
         try other.postAnswer(questionID: mine, body: "回答")
         draft = QuestionDraft(title: "他の人の質問", body: "本文", tags: ["Ｓｗｉｆｔ"])
         let unanswered = try other.postQuestion(draft: &draft)
-        XCTAssertNil(try board.homePreview().unansweredQuestion)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, unanswered)
         try board.setExpertiseTags([" Swift ", "swift"])
         XCTAssertEqual(try board.expertiseTags(), ["Swift"])
         XCTAssertEqual(try board.homePreview().myQuestion?.questionID, mine)
         XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, unanswered)
         clock.date = clock.date.addingTimeInterval(168 * 60 * 60)
         XCTAssertNil(try board.homePreview().unansweredQuestion)
+    }
+
+    @MainActor
+    func testHomePreviewPrefersMatchingUnansweredQuestionAndFallsBack() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "質問者", clock: clock)
+        let other = service(directory, player: player("他の参加者"), clock: clock)
+        try board.setExpertiseTags(["Swift"])
+
+        var draft = QuestionDraft(title: "期限切れの質問", body: "本文", tags: ["Swift"])
+        try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(168 * 60 * 60)
+
+        draft = QuestionDraft(title: "得意分野の質問", body: "本文", tags: ["Ｓｗｉｆｔ"])
+        let matching = try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(1)
+        draft = QuestionDraft(title: "ほかの分野の質問", body: "本文", tags: ["数学"])
+        let fallback = try other.postQuestion(draft: &draft)
+        clock.date = clock.date.addingTimeInterval(1)
+        draft = QuestionDraft(title: "自分の質問", body: "本文", tags: ["Swift"])
+        try board.postQuestion(draft: &draft)
+
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, matching)
+        try board.postAnswer(questionID: matching, body: "回答")
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, fallback)
+        try board.postAnswer(questionID: fallback, body: "回答")
+        XCTAssertNil(try board.homePreview().unansweredQuestion)
+    }
+
+    @MainActor
+    func testExpertiseGenresRanksResolvedQuestionsAnsweredByCurrentPlayer() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+        let someoneElse = service(directory, player: player("別の回答者"), clock: clock)
+
+        for tags in [["数学", "プログラミング"], ["プログラミング"]] {
+            var draft = QuestionDraft(title: "解決済み", body: "本文", tags: tags)
+            let id = try author.postQuestion(draft: &draft)
+            try board.postAnswer(questionID: id, body: "回答")
+            clock.date = clock.date.addingTimeInterval(1)
+            try author.markResolved(questionID: id)
+        }
+
+        var draft = QuestionDraft(title: "未解決", body: "本文", tags: ["物理・理科"])
+        let open = try author.postQuestion(draft: &draft)
+        try board.postAnswer(questionID: open, body: "回答")
+
+        draft = QuestionDraft(title: "別の人が回答", body: "本文", tags: ["英語・語学"])
+        let other = try author.postQuestion(draft: &draft)
+        try someoneElse.postAnswer(questionID: other, body: "回答")
+        clock.date = clock.date.addingTimeInterval(1)
+        try author.markResolved(questionID: other)
+
+        try board.setExpertiseTags(["数学", "旧設定"])
+        XCTAssertEqual(try board.expertiseGenres(), ["プログラミング", "数学", "旧設定"])
+    }
+
+    @MainActor
+    func testExpertiseGenresIgnoresAnswersHiddenByResolution() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+
+        var draft = QuestionDraft(title: "同時刻に解決", body: "本文", tags: ["数学"])
+        let id = try author.postQuestion(draft: &draft)
+        try board.postAnswer(questionID: id, body: "回答")
+        // 解決と同じ時刻の回答は表示されないので、得意分野にも数えない
+        try author.markResolved(questionID: id)
+
+        XCTAssertEqual(try board.expertiseGenres(), [])
+    }
+
+    @MainActor
+    func testHomePreviewPrefersExpertiseThenAnswerHistoryThenOtherQuestions() async throws {
+        let clock = TestClock()
+        let (board, directory) = try makeBoard(name: "回答者", clock: clock)
+        let author = service(directory, player: player("質問者"), clock: clock)
+
+        @MainActor
+        func post(_ genre: String) throws -> UUID {
+            clock.date = clock.date.addingTimeInterval(1)
+            var draft = QuestionDraft(title: genre, body: "本文", tags: [genre])
+            return try author.postQuestion(draft: &draft)
+        }
+
+        let resolved = try post("数学")
+        try board.postAnswer(questionID: resolved, body: "回答")
+        clock.date = clock.date.addingTimeInterval(1)
+        try author.markResolved(questionID: resolved)
+        let open = try post("プログラミング")
+        try board.postAnswer(questionID: open, body: "回答")
+
+        let expertise = try post("数学")
+        let experience = try post("プログラミング")
+        let fallback = try post("その他")
+
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, expertise)
+        try author.markResolved(questionID: expertise)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, experience)
+        try author.markResolved(questionID: experience)
+        XCTAssertEqual(try board.homePreview().unansweredQuestion?.id, fallback)
     }
 
     @MainActor
