@@ -9,8 +9,9 @@ struct HostBoardView: View {
     @State private var keyword = ""
     @State private var pendingDeletion: UUID?
 
-    private var ownRecruits: [HostRecruit] {
-        (try? services.hostRecruits.load()) ?? []
+    /// 読み込めないときは nil（自分の募集が黙って消えたように見せないため、画面に知らせる）
+    private var ownRecruits: [HostRecruit]? {
+        try? services.hostRecruits.load()
     }
 
     private var list: [FrontendSamples.Recruit] {
@@ -19,7 +20,8 @@ struct HostBoardView: View {
     }
 
     var body: some View {
-        let mine = ownRecruits.filter { filter == nil || $0.category == filter?.rawValue }
+        let loaded = ownRecruits
+        let mine = (loaded ?? []).filter { filter == nil || $0.category == filter?.rawValue }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PrimaryButton(title: "募集をつくる", systemImage: "plus") { chrome.push(.hostCreate) }
@@ -48,6 +50,11 @@ struct HostBoardView: View {
                 .padding(.horizontal, -Theme.padding)
                 .padding(.top, 16)
 
+                if loaded == nil {
+                    Text("あなたの募集を読み込めませんでした。アプリを開き直してください。")
+                        .font(.footnote).foregroundColor(.red)
+                        .padding(.top, 24)
+                }
                 if !mine.isEmpty {
                     SectionHeader(title: "あなたの募集")
                         .padding(.top, 24)

@@ -16,16 +16,16 @@ struct HostDetailView: View {
     }
 
     var body: some View {
-        let stored = ownID.flatMap { ownID in
-            (try? services.hostRecruits.load())?.first { $0.id == ownID }
-        }
+        let saved = ownID == nil ? nil : (try? services.hostRecruits.load())
+        let loadFailed = ownID != nil && saved == nil
+        let stored = ownID.flatMap { ownID in saved?.first { $0.id == ownID } }
         let recruit = stored.flatMap { services.hostRecruitCard($0) }
             ?? FrontendSamples.recruits.first { $0.id == id }
         Group {
             if let recruit {
                 content(recruit, isOwn: stored != nil)
             } else {
-                Text("募集が見つかりません")
+                Text(loadFailed ? "募集を読み込めませんでした。アプリを開き直してください。" : "募集が見つかりません")
                     .font(.system(size: 14)).foregroundColor(Theme.sub)
             }
         }

@@ -158,7 +158,7 @@ final class QuestionBoardTests: XCTestCase {
             .deletion(BoardDeletion(id: UUID(), targetID: keptAnswerID, authorID: peer, createdAt: clock.date))
         ]
         let message = BoardSyncMessage.batch(id: UUID(), records: deletions, isLast: false)
-        XCTAssertEqual(BoardSyncMessage.version, 2)
+        XCTAssertEqual(BoardSyncMessage.version, 3)
         let decoded = try JSONDecoder().decode(BoardSyncMessage.self, from: JSONEncoder().encode(message))
         XCTAssertEqual(decoded, message)
         board.sync.receive(decoded, from: peer)
