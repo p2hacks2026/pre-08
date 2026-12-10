@@ -2,7 +2,7 @@ import Foundation
 
 public struct Player: Codable, Equatable, Sendable {
     public let id: PlayerID
-    public let nickname: String
+    public internal(set) var nickname: String
     public internal(set) var profile: [String: String]
     public internal(set) var totalXP: Int
     var profileBio: String?

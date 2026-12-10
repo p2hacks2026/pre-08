@@ -130,6 +130,18 @@ final class QuestController: ObservableObject, QuestControlling {
         showHome()
     }
 
+    /// ホームにいるあいだだけニックネームを変える。回に参加中は変えない（相手の画面の名前がずれないように）。
+    @discardableResult
+    func rename(_ nickname: String) -> Bool {
+        let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let store, case .home = state, !service.isBusy, service.joined == nil else { return false }
+        guard save({ _ = try store.players.updateNickname(name) }) else { return false }
+        service.nickname = name
+        service.publishNickname()
+        showHome()
+        return true
+    }
+
     func setDemoMode(_ enabled: Bool) {
         guard case .home = state, !service.isBusy, service.joined == nil else { return }
         guard save({ try store?.demo.setEnabled(enabled) }) else { return }

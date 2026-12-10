@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// S01 ホーム（F1、F5、F10）。
-/// リアルタイムクエストの欄、レベルとXP、今日の開催、ホストモードとデモへの入口。
+/// 直近の課題、リアルタイムクエストの欄、今日の開催、課題・時間割設定と HOPE とデモへの入口、レベルとXP。
 struct HomeView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
@@ -48,9 +48,8 @@ struct HomeView: View {
                         .padding(.top, 16)
                 }
                 todaySection(info, now: now).padding(.top, 32)
-                hostEntry.padding(.top, 32)
+                timetableEntry.padding(.top, 32)
                 hopeEntry.padding(.top, 16)
-                chiebukuroEntry.padding(.top, 16)
                 chiebukuroPreviews
                 demoEntry.padding(.top, 16)
                 // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
@@ -481,23 +480,9 @@ struct HomeView: View {
 
     // MARK: - 入口
 
-    private var hostEntry: some View {
-        Button { chrome.switchTab(.host) } label: {
-            HStack(spacing: 16) {
-                Image(systemName: "megaphone")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white)
-                    .frame(width: 48, height: 48)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.sun.gradient))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("ホストモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
-                    Text("ごはん・勉強・遊びの仲間を募集する").font(.system(size: 13)).foregroundColor(Theme.sub)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
-            }
-            .padding(16)
-            .kitCard()
+    private var timetableEntry: some View {
+        Button { chrome.push(.timetable) } label: {
+            entryRow(icon: "calendar", tile: .sun, title: "課題・時間割設定", note: "課題の締切と時間割を登録する")
         }
         .buttonStyle(.tap)
     }
@@ -517,27 +502,23 @@ struct HomeView: View {
         .buttonStyle(.tap)
     }
 
-    private var chiebukuroEntry: some View {
-        let unanswered = (try? services.questionBoard.questions().filter { $0.canReply && $0.answers.isEmpty }.count) ?? 0
-        return Button { chrome.switchTab(.chiebukuro) } label: {
-            HStack(spacing: 16) {
-                Image(systemName: "questionmark.bubble")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white)
-                    .frame(width: 48, height: 48)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.mint.gradient))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("未来大知恵袋").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
-                    Text(unanswered > 0 ? "回答を待っている質問が\(unanswered)件あります" : "授業や学内のことを聞く・答える")
-                        .font(.system(size: 13)).foregroundColor(Theme.sub)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+    private func entryRow(icon: String, tile: Tile, title: String, note: String,
+                          trailing: String = "chevron.right") -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: icon)
+                .font(.system(size: 20))
+                .foregroundColor(.white)
+                .frame(width: 48, height: 48)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(tile.gradient))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                Text(note).font(.system(size: 13)).foregroundColor(Theme.sub)
             }
-            .padding(16)
-            .kitCard()
+            Spacer()
+            Image(systemName: trailing).foregroundColor(Theme.faint)
         }
-        .buttonStyle(.tap)
+        .padding(16)
+        .kitCard()
     }
 
     @ViewBuilder

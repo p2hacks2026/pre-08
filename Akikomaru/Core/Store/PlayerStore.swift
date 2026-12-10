@@ -32,6 +32,22 @@ public struct PlayerStore {
         }
     }
 
+    public enum NicknameError: Error, Equatable { case empty, tooLong }
+
+    /// ニックネームを変える。IDは変えないので、記録やランキングは同じ人のまま続く。
+    @discardableResult
+    public func updateNickname(_ input: String) throws -> Player {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw NicknameError.empty }
+        guard name.count <= Rules.maximumNicknameLength else { throw NicknameError.tooLong }
+        return try file.update(defaultValue: StoredData()) { data in
+            guard var player = data.player else { throw HistoryStore.RecordError.playerMissing }
+            player.nickname = name
+            data.player = player
+            return player
+        }
+    }
+
     @discardableResult
     func create(id: PlayerID, nickname: String) throws -> Player {
         try file.update(defaultValue: StoredData()) { data in

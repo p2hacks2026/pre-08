@@ -8,11 +8,16 @@ struct ProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: services.profileFields, showsLocalDetails: true)
+                let profile = services.profileFields
+                ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: profile)
 
-                PrimaryButton(title: "プロフィールを編集する", systemImage: "pencil", variant: .secondary) {
-                    chrome.push(.profileSettings)
+                // いまのプロフィールをかんたんに出す（押すとプロフィール設定）
+                NavigationLink(value: Route.profileSettings) {
+                    ProfileSummaryCard(profile: profile,
+                                       expertise: (try? services.questionBoard.expertiseGenres()) ?? [])
                 }
+                .buttonStyle(.tap)
+                .accessibilityHint("プロフィール設定を開きます")
                 .padding(.top, 16)
 
                 if let info = levelInfo {
@@ -65,9 +70,12 @@ struct ProfileView: View {
 }
 
 /// S17 プロフィール設定（F12）。
+/// ニックネーム、所属、ひとこと、共通点（選ぶ画面は CommonInterestsView）。
 struct ProfileSettingsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
+
+    @State private var nickname = ""
     @State private var fields = ProfileFields()
     @State private var tags: [String] = []
     @State private var showOnRanking = true
@@ -80,7 +88,7 @@ struct ProfileSettingsView: View {
                 HStack {
                     Spacer()
                     VStack(spacing: 8) {
-                        AvatarView(name: services.displayNickname, size: 80)
+                        AvatarView(name: nickname.isEmpty ? services.displayNickname : nickname, size: 80)
                         Button("アイコンを変える") { chrome.toast("プロトタイプでは変えられません") }
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(Theme.accent)
@@ -88,7 +96,13 @@ struct ProfileSettingsView: View {
                     Spacer()
                 }
 
-                DetailList(rows: [.init(label: "ニックネーム", value: services.displayNickname)])
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ニックネーム（最大\(Rules.maximumNicknameLength)文字）").font(.subheadline)
+                    TextField("例: しんのすけ", text: $nickname)
+                        .textFieldStyle(.roundedBorder)
+                    Text("ほかの参加者の画面とランキングに出ます。回に参加しているあいだは変えられません。")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("学部").font(.subheadline)
@@ -124,6 +138,8 @@ struct ProfileSettingsView: View {
                     }
                     .buttonStyle(.tap)
                 }
+                .padding(16)
+                .kitCard()
 
                 Toggle(isOn: $showOnRanking) {
                     Text("ランキングに名前を出す").font(.system(size: 15)).foregroundColor(Theme.ink)
@@ -132,7 +148,7 @@ struct ProfileSettingsView: View {
                 .padding(16)
                 .kitCard()
 
-                Text("学部・コース・学年・タグを近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。")
+                Text("学部・コース・学年・共通点を近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。回の途中で保存した内容は、次の回から使われます。")
                     .font(.footnote).foregroundColor(Theme.sub)
 
                 if let error { Text(error).font(.footnote).foregroundColor(.red) }
@@ -150,7 +166,10 @@ struct ProfileSettingsView: View {
         .onAppear {
             do {
                 let profile = try services.loadProfile()
-                if !loaded { fields = profile }
+                if !loaded {
+                    fields = profile
+                    nickname = services.displayNickname
+                }
                 tags = profile.tags
                 loaded = true
                 error = nil
@@ -162,16 +181,23 @@ struct ProfileSettingsView: View {
 
     private func save() {
         do {
+            try services.saveNickname(nickname)
             var draft = fields
             draft.tags = try services.loadProfile().tags
             fields = try services.saveProfile(draft)
             tags = fields.tags
             error = nil
             chrome.toast("プロフィールを保存しました")
+        } catch PlayerStore.NicknameError.empty {
+            error = "ニックネームを入れてください。"
+        } catch PlayerStore.NicknameError.tooLong {
+            error = "ニックネームは\(Rules.maximumNicknameLength)文字以内で入力してください。"
+        } catch AppServices.RenameError.busy {
+            error = "回に参加しているあいだは、ニックネームを変えられません。"
         } catch ProfileFields.ValidationError.tooManyTags {
-            error = "タグは最大\(Rules.maximumProfileTags)つです。"
+            error = "共通点は最大\(Rules.maximumProfileTags)つです。"
         } catch ProfileFields.ValidationError.tagTooLong {
-            error = "タグは1つ\(Rules.maximumProfileTagLength)文字以内で入力してください。"
+            error = "共通点は1つ\(Rules.maximumProfileTagLength)文字以内です。"
         } catch ProfileFields.ValidationError.bioTooLong {
             error = "ひとことは\(Rules.maximumProfileBioLength)文字以内で入力してください。"
         } catch {
