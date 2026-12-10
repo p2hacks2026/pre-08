@@ -55,7 +55,7 @@ struct ProfileHeaderCard: View {
             AvatarView(name: name, size: 64, inverse: true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 22, weight: .bold))
-                let affiliation = [profile.faculty, profile.grade].filter { !$0.isEmpty }.joined(separator: " ")
+                let affiliation = [profile.faculty, profile.course, profile.grade].filter { !$0.isEmpty }.joined(separator: " ")
                 if !affiliation.isEmpty {
                     Text(affiliation).font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
                 }

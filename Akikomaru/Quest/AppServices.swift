@@ -47,6 +47,12 @@ final class AppServices: ObservableObject {
         objectWillChange.send()
         return saved
     }
+    /// 知恵袋に書き込む前に、この端末のプレイヤーを用意する（Mockでは初回起動で保存されないため）。
+    func prepareBoardPlayer() throws {
+        if device == nil, try players.player() == nil, !displayNickname.isEmpty {
+            try players.loadOrCreate(nickname: displayNickname)
+        }
+    }
     private let device: QuestController?
     private var subscriptions: Set<AnyCancellable> = []
 

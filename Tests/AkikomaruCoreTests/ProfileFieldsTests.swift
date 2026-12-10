@@ -11,6 +11,16 @@ final class ProfileFieldsTests: XCTestCase {
         XCTAssertTrue(ProfileFields().sharedProfile.isEmpty)
     }
 
+    func testCourseIsSharedAndOlderDataWithoutCourseStillDecodes() throws {
+        let fields = ProfileFields(faculty: "システム情報科学部", course: "情報デザインコース", grade: "2年")
+        XCTAssertEqual(fields.sharedProfile["コース"], "情報デザインコース")
+        XCTAssertEqual(ProfileFields(sharedProfile: fields.sharedProfile), fields)
+        XCTAssertEqual(try ProfileFields(faculty: "情報", course: " 複雑系コース\n").validated().course, "複雑系コース")
+        let old = Data(#"{"faculty":"情報","grade":"1年","bio":"","tags":[]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(ProfileFields.self, from: old),
+                       ProfileFields(faculty: "情報", grade: "1年"))
+    }
+
     func testValidationTrimsAndRemovesEmptyAndDuplicateTagsBeforeCounting() throws {
         let fields = ProfileFields(faculty: " 情報\n", grade: " 2年 ", bio: " あいさつ\n",
                                    tags: [" A ", "\n", "A", " B", "C "])

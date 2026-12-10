@@ -38,6 +38,7 @@ struct MainTabView: View {
 private struct TabStack: View {
     let tab: AppTab
     @EnvironmentObject private var chrome: AppChrome
+    @EnvironmentObject private var services: AppServices
 
     var body: some View {
         NavigationStack(path: chrome.path(for: tab)) {
@@ -50,6 +51,9 @@ private struct TabStack: View {
                             Image(systemName: "line.3.horizontal").foregroundColor(Theme.ink)
                         }
                         .accessibilityLabel("メニュー")
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        BellButton(unread: services.questionBoard.unreadCount) { chrome.push(.inbox) }
                     }
                 }
                 .navigationDestination(for: Route.self) { route in
@@ -64,6 +68,7 @@ private struct TabStack: View {
         switch tab {
         case .home: HomeView()
         case .host: HostBoardView()
+        case .chiebukuro: ChiebukuroView()
         case .ranking: RankingView()
         case .profile: ProfileView()
         }
@@ -85,6 +90,9 @@ struct RouteView: View {
             case .achievements: AchievementsView()
             case .notifications: NotificationsView()
             case .demoSettings: DemoSettingsView()
+            case .inbox: InboxView()
+            case .question(let id): QuestionDetailView(questionID: id)
+            case .askQuestion: AskQuestionView()
             }
         }
         .kitNavigationBar()
