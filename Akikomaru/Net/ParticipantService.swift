@@ -31,6 +31,7 @@ final class ParticipantService: ObservableObject {
 
     private let id: PlayerID
     private let loadProfile: () -> [String: String]
+    private var sentProfile: [String: String]?
     private var receivedProfiles: [PlayerID: [String: String]] = [:]
     private let link: PeerLink
     private let ranging = QuestRanging()
@@ -118,6 +119,7 @@ final class ParticipantService: ObservableObject {
         manualWaitingSince = nil
         lineupSizes = [:]
         waitingCount = 0
+        if sessionID == nil { sentProfile = nil }
         publishNickname()
     }
 
@@ -195,6 +197,8 @@ final class ParticipantService: ObservableObject {
         for action in actions {
             switch action {
             case let .acknowledge(ack):
+                // MPC の同じ相手への信頼送信は順序が保たれ、親機には hello が lineupAck より先に届く。
+                send(helloMessage(), to: ack.host)
                 send(.init(sessionID: ack.session, body: .lineupAck(startingXP: xp)), to: ack.host)
             case let .withdraw(ack):
                 send(.init(sessionID: ack.session, body: .lineupWithdraw), to: ack.host)
@@ -292,7 +296,6 @@ final class ParticipantService: ObservableObject {
     func abandonRound() {
         resetRound()
         resetEntry()
-        publishNickname()
     }
     private var timer: Timer?
     private var host: PlayerID?
@@ -418,7 +421,9 @@ final class ParticipantService: ObservableObject {
             return
         }
         let isDemo = demo && occurrence == nil
-        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil, profile: loadProfile(), priorCompletions: priorCompletions)]
+        let ownProfile = sentProfile ?? loadProfile()
+        let names = [PeerMessage.Hello(id: id, nickname: name, joinedSlot: nil,
+                                      profile: ownProfile, priorCompletions: priorCompletions)]
             + candidates.sorted { HostElection.isPreferred($0.id, over: $1.id) }
         let participants = names.map {
             let profile = isDemo ? SampleData.profile(for: $0.nickname) : (receivedProfiles[$0.id] ?? $0.profile)
@@ -568,7 +573,11 @@ final class ParticipantService: ObservableObject {
     }
 
     private func helloMessage() -> PeerMessage {
-        let profile = sessionID != nil && roundIsDemo ? SampleData.profile(for: name) : loadProfile()
+        let inRound = joined != nil || choice.waitingFor != nil || choice.acknowledged != nil || sessionID != nil
+        let profile = sessionID != nil && roundIsDemo
+            ? SampleData.profile(for: name)
+            : QuestFlow.profileForHello(sentProfile: sentProfile, inRound: inRound, loadProfile: loadProfile)
+        sentProfile = profile
         let hello = PeerMessage.Hello(id: id, nickname: name, joinedSlot: joined.map { QuestFlow.slotID($0.startAt) },
                                       profile: profile, priorCompletions: priorCompletions)
         return PeerMessage(sessionID: sessionID ?? PeerMessage.lobbyID, body: .hello(hello))
@@ -778,7 +787,7 @@ final class ParticipantService: ObservableObject {
             if start.isDemo {
                 profile = SampleData.profile(for: $0.nickname)
             } else if $0.id == id {
-                profile = loadProfile()
+                profile = sentProfile ?? loadProfile()
             } else {
                 profile = receivedProfiles[$0.id] ?? [:]
             }
