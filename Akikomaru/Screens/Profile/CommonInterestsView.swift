@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// 共通点を選ぶ。細かい項目ではなく、広めのジャンル（学び8・趣味・生活7）から最大5つ。
 struct CommonInterestsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
@@ -8,7 +9,7 @@ struct CommonInterestsView: View {
     @State private var loaded = false
     @State private var error: String?
 
-    private static let knownItems = Set(Interests.genres.flatMap(\.items))
+    private static let knownItems = Set(Interests.commonChoices)
 
     var body: some View {
         let selected = tags.indices.filter { Self.knownItems.contains(tags[$0]) }
@@ -16,10 +17,14 @@ struct CommonInterestsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 SectionHeader(title: "選んだもの（\(tags.count)/\(Rules.maximumProfileTags)）")
-                selectedChips(selected)
+                if tags.isEmpty {
+                    Text("まだ選んでいません").font(.system(size: 14)).foregroundColor(Theme.faint)
+                } else {
+                    selectedChips(selected)
+                }
 
                 if !legacy.isEmpty {
-                    Text("一覧にない共通点").font(.subheadline).foregroundColor(Theme.sub)
+                    Text("以前に選んだもの（×で外せます）").font(.subheadline).foregroundColor(Theme.sub)
                     selectedChips(legacy)
                 }
 
@@ -28,29 +33,20 @@ struct CommonInterestsView: View {
                 PrimaryButton(title: "保存", action: save)
                     .disabled(!loaded)
 
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Interests.genres) { genre in
-                        if genre.id != Interests.genres.first?.id { Divider() }
-                        DisclosureGroup {
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(genre.items, id: \.self) { item in
-                                    Toggle(item, isOn: Binding(
-                                        get: { tags.contains(item) },
-                                        set: { setSelected($0, item: item) }
-                                    ))
-                                    .tint(Theme.accent)
-                                    .padding(.vertical, 8)
-                                }
+                ForEach(Interests.commonGroups) { group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(group.title).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.sub)
+                        VStack(spacing: 0) {
+                            ForEach(group.genres) { genre in
+                                if genre.id != group.genres.first?.id { Divider().overlay(Theme.line) }
+                                choiceRow(genre)
                             }
-                        } label: {
-                            Label(genre.name, systemImage: genre.symbol)
-                                .foregroundColor(Theme.ink)
                         }
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 16)
+                        .kitCard()
                     }
+                    .padding(.top, 8)
                 }
-                .padding(16)
-                .kitCard()
                 .disabled(!loaded)
             }
             .padding(.horizontal, Theme.padding)
@@ -70,6 +66,29 @@ struct CommonInterestsView: View {
                 self.error = "プロフィールを読み込めませんでした。"
             }
         }
+    }
+
+    /// 1行：アイコンとジャンル名を左にそろえ、スイッチは右端に収める（見切れないように）
+    private func choiceRow(_ genre: Interests.Genre) -> some View {
+        let name = genre.name
+        return HStack(spacing: 12) {
+            Image(systemName: genre.symbol)
+                .font(.system(size: 16))
+                .foregroundColor(Theme.accent)
+                .frame(width: 24)
+            Text(name)
+                .font(.system(size: 16))
+                .foregroundColor(Theme.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(name, isOn: Binding(
+                get: { tags.contains(name) },
+                set: { setSelected($0, item: name) }
+            ))
+            .labelsHidden()
+            .fixedSize()
+            .tint(Theme.accent)
+        }
+        .frame(minHeight: 52)
     }
 
     private func selectedChips(_ indices: [Int]) -> some View {

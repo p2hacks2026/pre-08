@@ -106,14 +106,11 @@ struct ProfileSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("学部").font(.subheadline)
-                    TextField("例: システム情報科学部", text: $fields.faculty)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.faculty, options: ProfileChoices.faculties)
                     Text("コース").font(.subheadline)
-                    TextField("例: 情報デザインコース", text: $fields.course)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.course, options: ProfileChoices.courses)
                     Text("学年").font(.subheadline)
-                    TextField("例: 2年", text: $fields.grade)
-                        .textFieldStyle(.roundedBorder)
+                    ChoiceField(selection: $fields.grade, options: ProfileChoices.grades)
                     Text("ひとこと（最大\(Rules.maximumProfileBioLength)文字）").font(.subheadline)
                     TextField("ひとこと", text: $fields.bio, axis: .vertical)
                         .lineLimit(3...6)
@@ -274,5 +271,34 @@ struct AchievementsView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("実績と報酬")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// プルダウンで1つ選ぶ欄（未選択も選べる）
+struct ChoiceField: View {
+    @Binding var selection: String
+    let options: [String]
+
+    var body: some View {
+        Menu {
+            Picker("", selection: $selection) {
+                Text("未選択").tag("")
+                ForEach(ProfileChoices.options(options, keeping: selection), id: \.self) { Text($0).tag($0) }
+            }
+        } label: {
+            HStack {
+                Text(selection.isEmpty ? "未選択" : selection)
+                    .foregroundColor(selection.isEmpty ? Theme.faint : Theme.ink)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.sub)
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
+        }
     }
 }
