@@ -28,7 +28,7 @@ public enum Interests {
 
     public static let hobbyGenres: [Genre] = [
         Genre(name: "音楽", symbol: "music.note",
-              items: ["J-POP", "ロック", "ボカロ", "楽器", "ライブ"]),
+              items: ["J-POP", "ロック", "ボカロ", "楽器", "ライブ", "フェス"]),
         Genre(name: "ゲーム", symbol: "gamecontroller",
               items: ["スマホゲーム", "家庭用ゲーム", "PCゲーム", "ボードゲーム"]),
         Genre(name: "アニメ・漫画", symbol: "sparkles.tv",
