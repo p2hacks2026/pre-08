@@ -28,6 +28,7 @@ final class AppServices: ObservableObject {
     let demo: DemoStore
     let featureFlags: FeatureFlagsStore
     let questionBoard: QuestionBoardService
+    let weather: WeatherLoader
     private let players: PlayerStore
 
     var profileFields: ProfileFields { (try? loadProfile()) ?? ProfileFields() }
@@ -83,6 +84,7 @@ final class AppServices: ObservableObject {
         attendance = AttendanceStore(directory: directory)
         featureFlags = store.flags
         questionBoard = QuestionBoardService(directory: directory, loadPlayer: store.players.player)
+        weather = WeatherLoader(directory: directory)
         switch backend {
         case .mock:
             let nickname = (try? store.players.player())?.nickname ?? ""
@@ -103,6 +105,8 @@ final class AppServices: ObservableObject {
                 .store(in: &subscriptions)
         }
         questionBoard.onChange = { [weak self] in self?.objectWillChange.send() }
+        weather.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
     }
 
     convenience init(backend: Backend) throws {
@@ -119,14 +123,20 @@ final class AppServices: ObservableObject {
     var storageError: String? { device?.storageError }
 
     func rankingDidOpen() { device?.service.refreshRanking() }
-    func open() { device?.open() }
+    func open() {
+        device?.open()
+        Task { await weather.refreshIfNeeded() }
+    }
     func close() { device?.close() }
     func appDidEnterBackground() {
         device?.appDidEnterBackground()
         attemptedAttendanceInForeground = false
         cancelAttendanceCheck()
     }
-    func appWillEnterForeground() { device?.appWillEnterForeground() }
+    func appWillEnterForeground() {
+        device?.appWillEnterForeground()
+        Task { await weather.refreshIfNeeded() }
+    }
 
     func checkAttendanceOnForeground() {
         guard device != nil, !displayNickname.isEmpty, !displayDemoMode,

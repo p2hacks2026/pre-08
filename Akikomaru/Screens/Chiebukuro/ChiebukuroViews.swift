@@ -132,10 +132,18 @@ struct ChiebukuroView: View {
 
     var body: some View {
         let all = (try? services.questionBoard.questions(matching: query)) ?? []
+        let expertise = (try? services.questionBoard.expertiseGenres()) ?? []
         let me = services.questionBoard.currentPlayerID
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 searchField
+
+                if !expertise.isEmpty {
+                    Text("あなたの得意分野: \(expertise.joined(separator: "・"))")
+                        .font(.footnote).foregroundColor(Theme.sub)
+                        .lineLimit(1)
+                        .padding(.top, 8)
+                }
 
                 Picker("表示", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
@@ -227,7 +235,7 @@ struct ChiebukuroView: View {
     // MARK: 回答する
 
     private func answerSection(_ open: [BoardQuestionDetail]) -> some View {
-        let expertise = Set(((try? services.questionBoard.expertiseTags()) ?? []).map(BoardInput.normalized))
+        let expertise = Set(((try? services.questionBoard.expertiseGenres()) ?? []).map(BoardInput.normalized))
         let matches: (BoardQuestionDetail) -> Bool = { d in
             !expertise.isDisjoint(with: d.question.tags.map(BoardInput.normalized))
         }
@@ -252,11 +260,8 @@ struct ChiebukuroView: View {
 
             if answerFilter == .expertise && expertise.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("得意分野がまだ設定されていません").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
-                    Text("プロフィール設定で得意分野を選ぶと、合う質問がここに出ます。").font(.system(size: 13)).foregroundColor(Theme.sub)
-                    Button("プロフィール設定を開く") { chrome.open(.profileSettings, in: .profile) }
-                        .font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.accent)
-                        .padding(.top, 4)
+                    Text("得意分野はまだありません").font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.ink)
+                    Text("回答した質問が解決済みになると、その質問のジャンルが得意分野になります。").font(.system(size: 13)).foregroundColor(Theme.sub)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -558,12 +563,14 @@ struct QuestionDetailView: View {
 
 // MARK: - 質問する
 
-/// 質問箱に質問する。題名・本文・ジャンル（学業系の項目から最大8つ）。
+/// 質問箱に質問する。題名・本文・ジャンル（1〜3つ）。
 struct AskQuestionView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
     @State private var draft = QuestionDraft()
     @State private var error: String?
+
+    private let maximumGenres = 3
 
     var body: some View {
         ScrollView {
@@ -579,10 +586,17 @@ struct AskQuestionView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("質問のジャンル（最大\(Self.maximumTags)つ）").font(.subheadline)
-                    Text("得意分野に同じものを選んだ人の「回答する」に、先に出ます。")
-                        .font(.footnote).foregroundColor(Theme.sub)
-                    InterestPicker(genres: InterestCatalog.academic, selection: $draft.tags, limit: Self.maximumTags)
+                    Text("ジャンル（1〜3つ）").font(.subheadline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Interests.questionGenres, id: \.self) { genre in
+                                let selected = draft.tags.contains(genre)
+                                FilterPill(title: genre, active: selected) { toggle(genre) }
+                                    .disabled(!selected && draft.tags.count >= maximumGenres)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
                 }
                 .padding(16)
                 .kitCard()
@@ -593,7 +607,8 @@ struct AskQuestionView: View {
                 if let error { Text(error).font(.footnote).foregroundColor(.red) }
 
                 PrimaryButton(title: "質問を投稿する", systemImage: "paperplane", action: post)
-                    .disabled(BoardInput.text(draft.title).isEmpty || BoardInput.text(draft.body).isEmpty)
+                    .disabled(draft.tags.isEmpty || BoardInput.text(draft.title).isEmpty
+                              || BoardInput.text(draft.body).isEmpty)
             }
             .padding(.horizontal, Theme.padding)
             .padding(.top, 8)
@@ -604,8 +619,13 @@ struct AskQuestionView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// 質問のタグの上限（BoardInput.validTags と同じ）
-    static let maximumTags = 8
+    private func toggle(_ genre: String) {
+        if let index = draft.tags.firstIndex(of: genre) {
+            draft.tags.remove(at: index)
+        } else if draft.tags.count < maximumGenres {
+            draft.tags.append(genre)
+        }
+    }
 
     private func post() {
         do {
@@ -616,7 +636,7 @@ struct AskQuestionView: View {
             // 「質問する」の画面を、投稿した質問の詳細に置き換える
             chrome.replaceTop(with: .question(id))
         } catch QuestionBoardError.invalidInput {
-            error = "題名と本文を入れてください。ジャンルは8つまでです。"
+            error = "題名と本文を短くし、ジャンルを1〜3つ選んでください。"
         } catch QuestionBoardError.playerUnavailable {
             error = "先にニックネームを登録してください。"
         } catch {

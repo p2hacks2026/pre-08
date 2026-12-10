@@ -14,7 +14,7 @@ struct ProfileView: View {
                 // いまのプロフィールをかんたんに出す（押すとプロフィール設定）
                 NavigationLink(value: Route.profileSettings) {
                     ProfileSummaryCard(profile: profile,
-                                       expertise: (try? services.questionBoard.expertiseTags()) ?? [])
+                                       expertise: (try? services.questionBoard.expertiseGenres()) ?? [])
                 }
                 .buttonStyle(.tap)
                 .accessibilityHint("プロフィール設定を開きます")
@@ -70,7 +70,7 @@ struct ProfileView: View {
 }
 
 /// S17 プロフィール設定（F12）。
-/// ニックネーム、所属、ひとこと、共通点（選択式）、得意分野（学業系から選択）。
+/// ニックネーム、所属、ひとこと、共通点（選ぶ画面は CommonInterestsView）。
 struct ProfileSettingsView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
@@ -78,13 +78,9 @@ struct ProfileSettingsView: View {
     @State private var nickname = ""
     @State private var fields = ProfileFields()
     @State private var tags: [String] = []
-    @State private var expertise: [String] = []
     @State private var showOnRanking = true
     @State private var loaded = false
     @State private var error: String?
-
-    /// 選択肢にない以前の自由記述のタグ。外すまで残す
-    private var legacyTags: [String] { tags.filter { InterestCatalog.genre(of: $0) == nil } }
 
     var body: some View {
         ScrollView {
@@ -125,23 +121,22 @@ struct ProfileSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("共通点（最大\(Rules.maximumProfileTags)つ）").font(.subheadline)
-                    Text("ジャンルを選んでから、あてはまるものをタップ。同じものを選んだ人と共通点になります。")
-                        .font(.footnote).foregroundColor(Theme.sub)
-                    InterestPicker(genres: InterestCatalog.all, selection: $tags, limit: Rules.maximumProfileTags)
-                    if !legacyTags.isEmpty {
-                        Text("以前に書いたタグ：\(legacyTags.joined(separator: "、"))（上の×で外せます）")
-                            .font(.footnote).foregroundColor(Theme.sub)
+                    Text("共通点（\(tags.count)/\(Rules.maximumProfileTags)）").font(.subheadline)
+                    if !tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(tags.indices, id: \.self) { index in
+                                    Chip(text: tags[index])
+                                }
+                            }
+                        }
                     }
-                }
-                .padding(16)
-                .kitCard()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("得意分野（最大\(Self.maximumExpertise)つ）").font(.subheadline)
-                    Text("質問箱で、得意分野に合う質問を見つけやすくします。近くの人には送りません。")
-                        .font(.footnote).foregroundColor(Theme.sub)
-                    InterestPicker(genres: InterestCatalog.academic, selection: $expertise, limit: Self.maximumExpertise)
+                    Button {
+                        chrome.push(.commonInterests)
+                    } label: {
+                        Label("共通点を選ぶ", systemImage: "chevron.right")
+                    }
+                    .buttonStyle(.tap)
                 }
                 .padding(16)
                 .kitCard()
@@ -169,12 +164,13 @@ struct ProfileSettingsView: View {
         .navigationTitle("プロフィール設定")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            guard !loaded else { return }
             do {
-                nickname = services.displayNickname
-                fields = try services.loadProfile()
-                tags = fields.tags
-                expertise = (try? services.questionBoard.expertiseTags()) ?? []
+                let profile = try services.loadProfile()
+                if !loaded {
+                    fields = profile
+                    nickname = services.displayNickname
+                }
+                tags = profile.tags
                 loaded = true
                 error = nil
             } catch {
@@ -183,18 +179,13 @@ struct ProfileSettingsView: View {
         }
     }
 
-    /// 質問箱の得意分野の上限（QuestionBoardService のタグの上限と同じ）
-    static let maximumExpertise = 8
-
     private func save() {
         do {
             try services.saveNickname(nickname)
             var draft = fields
-            draft.tags = tags
+            draft.tags = try services.loadProfile().tags
             fields = try services.saveProfile(draft)
             tags = fields.tags
-            try services.prepareBoardPlayer()
-            try services.questionBoard.setExpertiseTags(expertise)
             error = nil
             chrome.toast("プロフィールを保存しました")
         } catch PlayerStore.NicknameError.empty {

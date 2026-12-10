@@ -27,9 +27,20 @@ struct HomeView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
-                // 直近の課題（仮実装：いまはサンプル。課題の入力ができたら差し替える）
-                UpcomingAssignmentsCard(now: now).padding(.bottom, 24)
                 greeting(info, now: now)
+                weatherCard(now: now).padding(.top, 16)
+                classPeriodsCard(now: now)
+                if let assignment = SampleData.nearestAssignment(now: now) {
+                    assignmentCard(assignment, now: now).padding(.top, 16)
+                } else {
+                    Text("締切が近い課題・テストはありません")
+                        .font(.system(size: 14))
+                        .foregroundColor(Theme.sub)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .kitCard()
+                        .padding(.top, 16)
+                }
                 questCard(info, now: now).padding(.top, 24)
                 if services.deviceController != nil {
                     attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
@@ -39,6 +50,7 @@ struct HomeView: View {
                 todaySection(info, now: now).padding(.top, 32)
                 timetableEntry.padding(.top, 32)
                 hopeEntry.padding(.top, 16)
+                chiebukuroPreviews
                 demoEntry.padding(.top, 16)
                 // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
                 levelSection(info).padding(.top, 32)
@@ -145,6 +157,134 @@ struct HomeView: View {
             .buttonStyle(.tap)
             .accessibilityLabel("プロフィール")
         }
+    }
+
+    private func weatherCard(now: Date) -> some View {
+        let forecast = services.weather.forecast
+        let upcoming = forecast?.upcoming(from: now) ?? []
+        let hours = upcoming.isEmpty ? Array(forecast?.hours.suffix(5) ?? []) : upcoming
+
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("函館の天気")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                if upcoming.isEmpty || services.weather.lastFailed {
+                    Text("天気を取得できません")
+                        .font(.system(size: 14))
+                        .foregroundColor(Theme.sub)
+                }
+                if let forecast, !hours.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(hours, id: \.time) { hour in
+                            weatherHour(hour)
+                        }
+                    }
+                    Text("\(JST.format(forecast.fetchedAt, "H時m分"))の予報")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.sub)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .kitCard()
+
+            HStack(spacing: 8) {
+                Link("天気: Open-Meteo.com", destination: Rules.Weather.sourceURL)
+                Link("CC BY 4.0", destination: Rules.Weather.licenseURL)
+            }
+            .font(.system(size: 12))
+            .foregroundColor(Theme.sub)
+        }
+    }
+
+    private func weatherHour(_ hour: HourlyWeather) -> some View {
+        let temperature = hour.temperature.map { value in
+            let rounded = value.rounded()
+            return String(format: "%.0f°", rounded == 0 ? 0 : rounded)
+        } ?? "—"
+
+        return VStack(spacing: 8) {
+            Text(JST.format(hour.time, "H時"))
+                .foregroundColor(Theme.sub)
+            Image(systemName: WeatherCode.symbol(hour.code))
+                .font(.system(size: 18))
+                .accessibilityLabel(Text(WeatherCode.label(hour.code)))
+            Text(temperature)
+                .font(.system(size: 16, weight: .semibold))
+            if let probability = hour.precipitationProbability {
+                Text("\(probability)%")
+                    .foregroundColor(Theme.sub)
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundColor(Theme.ink)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func classPeriodsCard(now: Date) -> some View {
+        let message: String?
+        switch ClassPeriods.status(at: now) {
+        case .inPeriod(let number, let endsAt):
+            let minutes = Int((endsAt.timeIntervalSince(now) / 60).rounded(.up))
+            message = "\(number)限が終わるまで あと\(minutes)分"
+        case .beforePeriod(let number, let startsAt):
+            let minutes = Int((startsAt.timeIntervalSince(now) / 60).rounded(.up))
+            message = "次は\(number)限（\(JST.time(startsAt))〜）まで あと\(minutes)分"
+        case .finished:
+            message = "本日の授業は終了しました"
+        case .noClasses:
+            message = nil
+        }
+
+        return Group {
+            if let message {
+                Label(message, systemImage: "clock")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .kitCard()
+                    .padding(.top, 16)
+            }
+        }
+    }
+
+    private func assignmentCard(_ assignment: SampleAssignment, now: Date) -> some View {
+        let seconds = Int(assignment.dueAt.timeIntervalSince(now))
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3_600
+        let remaining = days > 0 ? "\(days)日\(hours)時間" : JST.duration(seconds)
+
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Chip(text: assignment.kind == .assignment ? "課題" : "テスト")
+                Spacer()
+                Text("サンプル")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.sub)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(assignment.course)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(Theme.sub)
+                Text(assignment.title)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("締切 \(JST.format(assignment.dueAt, "M月d日(E) HH:mm"))", systemImage: "clock")
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.sub)
+                Text("あと\(remaining)")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(Theme.accent)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: 288, alignment: .topLeading)
+        .kitCard()
     }
 
     // MARK: - リアルタイムクエスト
@@ -347,10 +487,17 @@ struct HomeView: View {
         .buttonStyle(.tap)
     }
 
-    /// 大学の HOPE（Moodle）を Safari で開く
     private var hopeEntry: some View {
-        Link(destination: HomeLinks.hope) {
-            entryRow(icon: "graduationcap", tile: .mint, title: "HOPE", note: "授業の資料・課題の提出", trailing: "arrow.up.right")
+        Link(destination: Rules.hopeURL) {
+            HStack(spacing: 16) {
+                Label("HOPE を開く", systemImage: "safari")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
         }
         .buttonStyle(.tap)
     }
@@ -372,6 +519,54 @@ struct HomeView: View {
         }
         .padding(16)
         .kitCard()
+    }
+
+    @ViewBuilder
+    private var chiebukuroPreviews: some View {
+        if let preview = try? services.questionBoard.homePreview() {
+            if let answered = preview.myQuestion {
+                chiebukuroPreviewRow(questionID: answered.questionID,
+                                     heading: "あなたの質問に回答が来ています",
+                                     title: answered.question.title) {
+                    Text(answered.answer.body).lineLimit(2)
+                    Text("回答者　\(answered.answer.authorName)")
+                }
+                .padding(.top, 8)
+            }
+            if let unanswered = preview.unansweredQuestion {
+                chiebukuroPreviewRow(questionID: unanswered.id,
+                                     heading: "回答を待っている質問",
+                                     title: unanswered.title) {
+                    if !unanswered.tags.isEmpty {
+                        Text(unanswered.tags.map { "#\($0)" }.joined(separator: " "))
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    private func chiebukuroPreviewRow<Detail: View>(questionID: UUID, heading: String, title: String,
+                                                    @ViewBuilder detail: () -> Detail) -> some View {
+        Button { chrome.push(.question(questionID)) } label: {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(heading).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.sub)
+                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                    VStack(alignment: .leading, spacing: 8) {
+                        detail()
+                    }
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.sub)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
     }
 
     private var demoEntry: some View {

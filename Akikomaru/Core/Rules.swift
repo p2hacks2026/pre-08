@@ -17,6 +17,13 @@ public struct Rules: Codable, Equatable, Sendable {
     // 仕様外: デモは台本の3人（棒・丸・「？」）まで。
     public static let demoMaxPlayers = 3
     public static let timeZoneIdentifier = "Asia/Tokyo"
+    public static let hopeURL = URL(string: "https://hope.fun.ac.jp/my/")!
+
+    /// 天気の出典（Open-Meteo、CC BY 4.0）。画面に出典とライセンスのリンクを出す。
+    public enum Weather {
+        public static let sourceURL = URL(string: "https://open-meteo.com/")!
+        public static let licenseURL = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+    }
     // ランキングの週は月曜0:00（JST）から。Calendar の曜日番号で 1 = 日曜、2 = 月曜。
     public static let weekStartWeekday = 2
     public static let entryLeadTime: TimeInterval = 60

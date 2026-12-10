@@ -87,6 +87,7 @@ struct RouteView: View {
             case .hostDetail(let id): HostDetailView(id: id)
             case .partner(let p): PartnerProfileView(partner: p)
             case .profileSettings: ProfileSettingsView()
+            case .commonInterests: CommonInterestsView()
             case .achievements: AchievementsView()
             case .notifications: NotificationsView()
             case .demoSettings: DemoSettingsView()
