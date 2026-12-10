@@ -1,4 +1,4 @@
-﻿import Foundation
+import Foundation
 
 public struct GameEngine: Sendable {
     public enum SetupError: Error, Equatable {
@@ -16,6 +16,8 @@ public struct GameEngine: Sendable {
     public private(set) var players: [PlayerID: PlayerState]
     public private(set) var touchedPairs: Set<PlayerPair> = []
 
+    private(set) var contacts: [PlayerID: [Contact]] = [:]
+    private let sessionID: String
     private let lineup: [Participant]
     private let priorCompletions: Set<PlayerPair>
     private let reunionEnabled: Bool
@@ -48,16 +50,16 @@ public struct GameEngine: Sendable {
 
     public init<R: RandomNumberGenerator>(
         participants: [Participant], kind: SessionKind, startedAt: Date,
-        slot: Rules.Slot? = nil, isDemo: Bool = false, fixedFloor: Int? = nil,
+        slot: Rules.Slot? = nil, isDemo: Bool = false, scriptedDemo: Bool = true, fixedFloor: Int? = nil,
         startingDepartures: Set<PlayerID> = [], priorCompletions: Set<PlayerPair> = [],
-        reunionEnabled: Bool = true, rules: Rules? = nil, rng: inout R
+        reunionEnabled: Bool = true, sessionID: String = "", rules: Rules? = nil, rng: inout R
     ) throws {
         guard participants.count >= Rules.minimumPlayers else { throw SetupError.insufficientPlayers }
         guard Set(participants.map(\.id)).count == participants.count else { throw SetupError.duplicatePlayer }
         if let fixedFloor, !Rules.floors.contains(fixedFloor) { throw SetupError.invalidFloor }
 
         let assignments: [(Participant, Role)]
-        if isDemo {
+        if isDemo && scriptedDemo {
             if let problem = DemoCasting.problem(in: participants.map(\.nickname)) {
                 throw SetupError.invalidDemoLineup(problem)
             }
@@ -78,6 +80,7 @@ public struct GameEngine: Sendable {
         let activeRules = rules ?? Rules.standard(for: kind)
         self.rules = activeRules
         self.lineup = participants
+        self.sessionID = sessionID
         self.kind = kind
         self.slot = slot
         self.isDemo = isDemo
@@ -164,6 +167,8 @@ public struct GameEngine: Sendable {
 
         let pair = PlayerPair(first, second)
         guard touchedPairs.insert(pair).inserted else {
+            recordContact(for: first, with: second, outcome: .alreadyTouched, lives: a.lives, at: matchedAt)
+            recordContact(for: second, with: first, outcome: .alreadyTouched, lives: b.lives, at: matchedAt)
             notices.append(.touchResolved(player: first, judgmentID: judgmentID, outcome: .alreadyTouched))
             notices.append(.touchResolved(player: second, judgmentID: judgmentID, outcome: .alreadyTouched))
             return
@@ -198,6 +203,8 @@ public struct GameEngine: Sendable {
             )
             outcomes = (outcome, outcome)
         }
+        recordContact(for: first, with: second, outcome: outcomes.0, lives: a.lives, at: matchedAt)
+        recordContact(for: second, with: first, outcome: outcomes.1, lives: b.lives, at: matchedAt)
         players[first] = a
         players[second] = b
         notices.append(.touchResolved(player: first, judgmentID: judgmentID, outcome: outcomes.0))
@@ -206,6 +213,15 @@ public struct GameEngine: Sendable {
             if let notice = end(id, reason: .livesOut) { notices.append(notice) }
         }
         closeUnplayable(notices: &notices)
+    }
+
+    private mutating func recordContact(for player: PlayerID, with partner: PlayerID,
+                                        outcome: TouchOutcome, lives: Int?, at date: Date) {
+        let lifeChange = (lives ?? 0) - (players[player]?.lives ?? 0)
+        let contact = Contact(judgmentID: judgmentID, sessionID: sessionID, partnerID: partner,
+                              outcome: outcome, points: touchPoints(for: outcome),
+                              lifeChange: lifeChange, occurredAt: date)
+        contacts[player, default: []].append(contact)
     }
 
     private static func summary(_ participant: Participant) -> PartnerSummary {

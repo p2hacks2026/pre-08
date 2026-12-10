@@ -7,6 +7,19 @@ final class QuestFlowTests: XCTestCase {
     private let b = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
     private let c = UUID(uuidString: "00000000-0000-0000-0000-000000000003")!
 
+    func testHelloKeepsSentProfileUntilRoundEnds() {
+        let sent = ["タグ:ゲーム": "1"]
+        let saved = ["タグ:映画": "1"]
+        XCTAssertEqual(QuestFlow.profileForHello(sentProfile: sent, inRound: true) { saved }, sent)
+        XCTAssertEqual(QuestFlow.profileForHello(sentProfile: sent, inRound: false) { saved }, saved)
+    }
+
+    func testHelloLoadsProfileOnlyIfNoProfileWasSentDuringRound() {
+        let saved = ["タグ:映画": "1"]
+        XCTAssertEqual(QuestFlow.profileForHello(sentProfile: nil, inRound: true) { saved }, saved)
+        XCTAssertEqual(QuestFlow.profileForHello(sentProfile: [:], inRound: true) { saved }, [:])
+    }
+
     func testHostElectionPrefersSmallerID() {
         XCTAssertEqual(HostElection.host(among: [c, b, a]), a)
     }

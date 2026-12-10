@@ -32,6 +32,16 @@ public struct HistoryStore {
         Self.completions(in: try displayEntries())
     }
 
+    /// hello でほかの端末に知らせる完成回数。回の途中で誰と誰が完成したか（棒と丸の組）が分からないよう、
+    /// sessionResults で全員の終了を確かめた回と、親機が戻らず仮の結果で終わった回だけを数える。
+    public func announcedPartnerHistory() throws -> [PartnerHistory] {
+        let data = try file.read(defaultValue: StoredData())
+        let shared = data.sharedSessionIDs ?? []
+        return Self.completions(in: data.history.filter {
+            shared.contains($0.session.id) || $0.result.isProvisional
+        })
+    }
+
     public func priorCompletions(for playerID: PlayerID) throws -> Set<PlayerPair> {
         Set(try partnerHistory().map { PlayerPair(playerID, $0.partnerID) })
     }
@@ -47,17 +57,33 @@ public struct HistoryStore {
         return try file.update(defaultValue: StoredData()) { data in
             guard var player = data.player else { throw RecordError.playerMissing }
             let entry = try Self.upsert(session: session, result: result, contacts: contacts,
-                                        in: &data.history, startingXP: 0)
-            player.totalXP = data.history.reduce(0) {
-                Scoring.xp(after: $1.result.points, startingXP: $0)
-            }
+                                        in: &data.history, startingXP: 0, attendance: data.attendance)
+            player.totalXP = Self.totalXP(history: data.history, attendance: data.attendance)
             data.player = player
             return entry
         }
     }
 
+    static func totalXP(history: [HistoryEntry], attendance: [String: AttendanceRecord]?,
+                        startingXP: Int = 0) -> Int {
+        history.reduce(startingXP + attendanceXP(attendance)) {
+            Scoring.xp(after: $1.result.points, startingXP: $0)
+        }
+    }
+
+    private static func attendanceXP(_ attendance: [String: AttendanceRecord]?,
+                                     through date: Date = .distantFuture) -> Int {
+        guard let attendance else { return 0 }
+        var points = 0
+        for record in attendance.values where record.confirmedAt <= date {
+            points += record.points
+        }
+        return points * Rules.xpPerPoint
+    }
+
     static func upsert(session: Session, result: SessionResult, contacts: [Contact],
-                       in entries: inout [HistoryEntry], startingXP: Int) throws -> HistoryEntry {
+                       in entries: inout [HistoryEntry], startingXP: Int,
+                       attendance: [String: AttendanceRecord]? = nil) throws -> HistoryEntry {
         let existing = entries.firstIndex { $0.session.id == session.id }
         // 仕様外: 同じ確定状態の再送では最初の記録を保持する。
         if let existing, !(entries[existing].result.isProvisional && !result.isProvisional) {
@@ -81,9 +107,10 @@ public struct HistoryStore {
         // 仕様外: レベル推移は端末で最初に保存した順。訂正後は後続分も計算し直す。
         var xp = startingXP
         for index in entries.indices {
-            entries[index].result.levelBefore = Scoring.level(for: xp)
+            let priorAttendanceXP = attendanceXP(attendance, through: entries[index].session.startedAt)
+            entries[index].result.levelBefore = Scoring.level(for: xp + priorAttendanceXP)
             xp = Scoring.xp(after: entries[index].result.points, startingXP: xp)
-            entries[index].result.levelAfter = Scoring.level(for: xp)
+            entries[index].result.levelAfter = Scoring.level(for: xp + priorAttendanceXP)
         }
         return entries[index]
     }

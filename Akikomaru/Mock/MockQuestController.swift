@@ -1,4 +1,4 @@
-﻿import Combine
+import Combine
 import Foundation
 
 @MainActor
@@ -14,15 +14,16 @@ final class MockQuestController: ObservableObject, QuestControlling {
     private nonisolated static let screenSeconds = 2
     private static let tickNanoseconds: UInt64 = 1_000_000_000
 
-    private var nickname = ""
+    private(set) var nickname = ""
     private var normalXP = 0
     private var demoXP = 0
     private var joined = false
     private var joinedSlot: Rules.Slot?
-    private var script: Script = .completed
+    @Published private(set) var script: Script = .completed
     private var stage: Task<Void, Never>?
     private var engine: GameEngine?
     private var playerID: PlayerID?
+    private var roundProfile: [String: String]?
     private var nextSteps: [Step] = []
 
     private enum Step {
@@ -37,6 +38,11 @@ final class MockQuestController: ObservableObject, QuestControlling {
     }
 
     deinit { stage?.cancel() }
+
+    var completionRole: Role? {
+        guard case .outcome(.completed) = state, let playerID else { return nil }
+        return engine?.players[playerID]?.role
+    }
 
     func selectScript(_ script: Script) {
         self.script = script
@@ -185,7 +191,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
             names = (1...count).map { "参加者 \($0)" }
         }
         let lineup = names.map {
-            Participant(nickname: $0, profile: ["趣味": "音楽"], startingXP: xp)
+            Participant(nickname: $0, profile: SampleData.profile(for: $0), startingXP: xp)
         }
         var rng = SystemRandomNumberGenerator()
         let game: GameEngine
@@ -208,6 +214,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
         joined = false
         joinedSlot = nil
         engine = game
+        roundProfile = demoRun ? SampleData.profile(for: nickname) : nil
         let bars = lineup.map(\.id).filter { game.players[$0]?.role == .bar }
         let dots = lineup.map(\.id).filter { game.players[$0]?.role == .dot }
         let question = lineup.first { game.players[$0.id]?.role == .question }?.id
@@ -348,7 +355,7 @@ final class MockQuestController: ObservableObject, QuestControlling {
         state = .result(ResultInfo(
             role: player.role, reason: reason, breakdown: player.points, total: player.points.total,
             levelBefore: Scoring.level(for: player.startingXP), levelAfter: Scoring.level(for: finalXP),
-            partners: player.partners, isProvisional: false
+            partners: player.partners, isProvisional: false, myProfile: roundProfile
         ))
     }
 

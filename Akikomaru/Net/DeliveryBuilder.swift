@@ -13,6 +13,12 @@ enum DeliveryBuilder {
         var deliveries: [Delivery] = []
         var results: [Delivery] = []
 
+        func contacts(for player: PlayerID) -> [Contact]? {
+            // 回 ID を持つ実際のクエストからだけ履歴を送る。
+            guard let records = engine.contacts[player], records.first?.sessionID == sessionID else { return nil }
+            return records
+        }
+
         func delivery(_ player: PlayerID, _ body: PeerMessage.Body) -> Delivery {
             Delivery(recipient: player, message: PeerMessage(sessionID: sessionID, body: body))
         }
@@ -25,9 +31,10 @@ enum DeliveryBuilder {
                     judgmentID: judgmentID, outcome: outcome,
                     pointsAdded: engine.touchPoints(for: outcome), points: engine.touchTotal(for: player),
                     lives: player.lives,
-                    isFinished: player.finishReason != nil, reportID: reportIDs[id]
+                    isFinished: player.finishReason != nil, reportID: reportIDs[id],
+                    contact: contacts(for: id)?.last.flatMap { $0.judgmentID == judgmentID ? $0 : nil }
                 ))))
-                if player.finishReason == .completed, let result = result(for: player) {
+                if player.finishReason == .completed, let result = result(for: player, contacts: contacts(for: id)) {
                     results.append(delivery(id, .playerResult(result)))
                 }
             case let .touchRejected(id, judgmentID):
@@ -39,7 +46,7 @@ enum DeliveryBuilder {
                 deliveries.append(delivery(id, .playerEnded(
                     reason: reason, pointsAdded: engine.endingPoints(for: reason), points: player.points.total
                 )))
-                if let result = result(for: player) {
+                if let result = result(for: player, contacts: contacts(for: id)) {
                     results.append(delivery(id, .playerResult(result)))
                 }
             }
@@ -57,12 +64,13 @@ enum DeliveryBuilder {
         return deliveries
     }
 
-    static func result(for player: PlayerState) -> PeerMessage.Result? {
+    static func result(for player: PlayerState, contacts: [Contact]? = nil) -> PeerMessage.Result? {
         guard let reason = player.finishReason else { return nil }
         let xpAfter = Scoring.xp(after: player.points, startingXP: player.startingXP)
         return .init(role: player.role, reason: reason, breakdown: player.points,
                      total: player.points.total, partners: player.partners,
                      xpBefore: player.startingXP, xpAfter: xpAfter,
-                     levelBefore: Scoring.level(for: player.startingXP), levelAfter: Scoring.level(for: xpAfter))
+                     levelBefore: Scoring.level(for: player.startingXP), levelAfter: Scoring.level(for: xpAfter),
+                     contacts: contacts)
     }
 }

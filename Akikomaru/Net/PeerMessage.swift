@@ -8,11 +8,20 @@ struct PeerMessage: Codable, Equatable {
     let sessionID: String
     let rulesVersion: Int
     let body: Body
+    // 仕様外: 台帳の往復を識別し、前回の応答を今回の同期数に含めない。
+    let ledgerExchange: LedgerExchange?
 
-    init(sessionID: String, rulesVersion: Int = Rules.rulesVersion, body: Body) {
+    enum LedgerExchange: Codable, Equatable {
+        case request(UUID)
+        case reply(UUID)
+    }
+
+    init(sessionID: String, rulesVersion: Int = Rules.rulesVersion, body: Body,
+         ledgerExchange: LedgerExchange? = nil) {
         self.sessionID = sessionID
         self.rulesVersion = rulesVersion
         self.body = body
+        self.ledgerExchange = ledgerExchange
     }
 
     struct Hello: Codable, Equatable {
@@ -21,6 +30,7 @@ struct PeerMessage: Codable, Equatable {
         let joinedSlot: String?
         let profile: [String: String]
         let priorCompletions: [PlayerID: Int]
+        var questionBoardVersion: Int? = nil
         // hello はつながっている全員に届くので、XP とレベルは入れない（点が推測できるため）。
         // 開始XPは lineupAck で親機にだけ送る。
     }
@@ -51,6 +61,8 @@ struct PeerMessage: Codable, Equatable {
         var isDemo: Bool = false
         // 仕様外: つなぎ直した端末に送り直すとき、開始からの経過秒数（開始前は0）。
         var elapsed: TimeInterval = 0
+        // 仕様外: 履歴と週ランキングで同じ開始時刻を使う。
+        var startedAt: Date? = nil
     }
 
     struct Report: Codable, Equatable {
@@ -69,6 +81,8 @@ struct PeerMessage: Codable, Equatable {
         let isFinished: Bool
         // 仕様外: 遅れて届いた判定と現在の報告を区別する。
         var reportID: UUID? = nil
+        // 仕様外: 仮の履歴に保存する本人の触れ合い。
+        var contact: Contact? = nil
     }
 
     enum RejectionReason: String, Codable {
@@ -84,8 +98,10 @@ struct PeerMessage: Codable, Equatable {
         // 本人の XP とレベル（前後）。親機の Core（Scoring）で確定した値。
         let xpBefore: Int
         let xpAfter: Int
-        let levelBefore: Int
-        let levelAfter: Int
+        var levelBefore: Int
+        var levelAfter: Int
+        // 仕様外: 仮の履歴を確定結果で訂正するための本人の触れ合い。
+        var contacts: [Contact]? = nil
     }
 
     struct SessionResult: Codable, Equatable {
@@ -125,6 +141,7 @@ struct PeerMessage: Codable, Equatable {
         // 仕様外: 自端末の開始失敗を画面側に流す。
         case startFailed(String)
         case ledgerSync([ScoreEntry])
+        case questionBoard(BoardSyncMessage)
         // 仕様外: §7 の表に型がない残り人数の通知を追加する。
         case remainingPlayers(Int)
         // 仕様外: プレイ中の人の ID の一覧（役・点・終わり方は入れない）。終わる人が出るたびに親機が配り、
