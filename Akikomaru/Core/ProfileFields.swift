@@ -2,14 +2,17 @@ import Foundation
 
 public struct ProfileFields: Codable, Hashable, Sendable {
     public var faculty: String
+    public var course: String
     public var grade: String
     public var bio: String
     public var tags: [String]
 
     private static let tagPrefix = "タグ:"
 
-    public init(faculty: String = "", grade: String = "", bio: String = "", tags: [String] = []) {
+    public init(faculty: String = "", course: String = "", grade: String = "", bio: String = "",
+                tags: [String] = []) {
         self.faculty = faculty
+        self.course = course
         self.grade = grade
         self.bio = bio
         self.tags = tags
@@ -17,7 +20,8 @@ public struct ProfileFields: Codable, Hashable, Sendable {
 
     public init(sharedProfile: [String: String], bio: String = "") {
         let profile = Self.migratingLegacyProfile(sharedProfile)
-        self.init(faculty: profile["学部"] ?? "", grade: profile["学年"] ?? "", bio: bio,
+        self.init(faculty: profile["学部"] ?? "", course: profile["コース"] ?? "", grade: profile["学年"] ?? "",
+                  bio: bio,
                   tags: profile.compactMap { key, value in
                       value.isEmpty ? nil : Self.tagName(for: key)
                   }.sorted())
@@ -26,6 +30,7 @@ public struct ProfileFields: Codable, Hashable, Sendable {
     public var sharedProfile: [String: String] {
         var profile: [String: String] = [:]
         if !faculty.isEmpty { profile["学部"] = faculty }
+        if !course.isEmpty { profile["コース"] = course }
         if !grade.isEmpty { profile["学年"] = grade }
         for tag in tags where !tag.isEmpty { profile[Self.tagPrefix + tag] = "1" }
         return profile
@@ -34,6 +39,7 @@ public struct ProfileFields: Codable, Hashable, Sendable {
     public func validated() throws -> Self {
         var cleaned = self
         cleaned.faculty = faculty.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.course = course.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.grade = grade.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned.bio = bio.trimmingCharacters(in: .whitespacesAndNewlines)
         var seen: Set<String> = []
@@ -46,6 +52,18 @@ public struct ProfileFields: Codable, Hashable, Sendable {
         }
         guard cleaned.bio.count <= Rules.maximumProfileBioLength else { throw ValidationError.bioTooLong }
         return cleaned
+    }
+
+    // コースを足す前に送られた・保存されたデータも読めるように、無い項目は空にする。
+    private enum CodingKeys: String, CodingKey { case faculty, course, grade, bio, tags }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(faculty: try c.decodeIfPresent(String.self, forKey: .faculty) ?? "",
+                  course: try c.decodeIfPresent(String.self, forKey: .course) ?? "",
+                  grade: try c.decodeIfPresent(String.self, forKey: .grade) ?? "",
+                  bio: try c.decodeIfPresent(String.self, forKey: .bio) ?? "",
+                  tags: try c.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 
     public enum ValidationError: Error, Equatable {

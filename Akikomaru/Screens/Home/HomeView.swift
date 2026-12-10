@@ -34,10 +34,12 @@ struct HomeView: View {
                                                             demoReadFailed: demoReadFailed))
                         .padding(.top, 16)
                 }
-                levelSection(info).padding(.top, 32)
                 todaySection(info, now: now).padding(.top, 32)
                 hostEntry.padding(.top, 32)
+                chiebukuroEntry.padding(.top, 16)
                 demoEntry.padding(.top, 16)
+                // カラフルなタイル（レベル・XP・ランキング・履歴）は画面のいちばん下に置く
+                levelSection(info).padding(.top, 32)
             }
             .padding(.horizontal, Theme.padding)
             .padding(.top, 8)
@@ -347,6 +349,29 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ホストモード").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
                     Text("ごはん・勉強・遊びの仲間を募集する").font(.system(size: 13)).foregroundColor(Theme.sub)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundColor(Theme.faint)
+            }
+            .padding(16)
+            .kitCard()
+        }
+        .buttonStyle(.tap)
+    }
+
+    private var chiebukuroEntry: some View {
+        let unanswered = (try? services.questionBoard.questions().filter { $0.canReply && $0.answers.isEmpty }.count) ?? 0
+        return Button { chrome.switchTab(.chiebukuro) } label: {
+            HStack(spacing: 16) {
+                Image(systemName: "questionmark.bubble")
+                    .font(.system(size: 20))
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Tile.mint.gradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("未来大知恵袋").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+                    Text(unanswered > 0 ? "回答を待っている質問が\(unanswered)件あります" : "授業や学内のことを聞く・答える")
+                        .font(.system(size: 13)).foregroundColor(Theme.sub)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").foregroundColor(Theme.faint)

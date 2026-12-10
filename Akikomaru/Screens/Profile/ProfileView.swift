@@ -10,6 +10,11 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ProfileHeaderCard(name: services.displayNickname, level: levelInfo?.level ?? 1, profile: services.profileFields, showsLocalDetails: true)
 
+                PrimaryButton(title: "プロフィールを編集する", systemImage: "pencil", variant: .secondary) {
+                    chrome.push(.profileSettings)
+                }
+                .padding(.top, 16)
+
                 if let info = levelInfo {
                     VStack(alignment: .leading, spacing: 12) {
                         Figures(items: [
@@ -94,10 +99,13 @@ struct ProfileSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("学部").font(.subheadline)
-                    TextField("学部", text: $fields.faculty)
+                    TextField("例: システム情報科学部", text: $fields.faculty)
+                        .textFieldStyle(.roundedBorder)
+                    Text("コース").font(.subheadline)
+                    TextField("例: 情報デザインコース", text: $fields.course)
                         .textFieldStyle(.roundedBorder)
                     Text("学年").font(.subheadline)
-                    TextField("学年", text: $fields.grade)
+                    TextField("例: 2年", text: $fields.grade)
                         .textFieldStyle(.roundedBorder)
                     Text("ひとこと（最大\(Rules.maximumProfileBioLength)文字）").font(.subheadline)
                     TextField("ひとこと", text: $fields.bio, axis: .vertical)
@@ -139,7 +147,7 @@ struct ProfileSettingsView: View {
                 .padding(16)
                 .kitCard()
 
-                Text("学部・学年・タグを近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。")
+                Text("学部・コース・学年・タグを近くの参加者に送ります。一致した項目ごとに2人に+5点が入ります。ひとことはこの端末にだけ保存します。")
                     .font(.footnote).foregroundColor(Theme.sub)
 
                 if let error { Text(error).font(.footnote).foregroundColor(.red) }
