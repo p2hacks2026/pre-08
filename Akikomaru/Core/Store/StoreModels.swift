@@ -105,6 +105,7 @@ public struct DemoData: Codable, Equatable, Sendable {
     public internal(set) var totalXP = Rules.demoStartXP
     public internal(set) var history: [HistoryEntry] = []
     public internal(set) var scoreEntries: [ScoreEntry] = []
+    public internal(set) var attendance: [String: AttendanceRecord]?
 
     public var level: Int { Scoring.level(for: totalXP) }
     public var partnerHistory: [PartnerHistory] { HistoryStore.completions(in: history) }

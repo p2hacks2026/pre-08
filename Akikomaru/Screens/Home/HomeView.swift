@@ -10,7 +10,9 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             if case .home(let info) = services.quest.state {
-                content(info)
+                let demoData = services.displayDemoMode ? (try? services.demo.load()) : nil
+                let demoRecord = demoData?.attendance?[Attendance.dayKey(for: Date())]
+                content(info, demoRecord: demoRecord, demoReadFailed: services.displayDemoMode && demoData == nil)
             } else {
                 // ゲームの画面を出しているあいだ（裏側）は直前の内容を出さない
                 Color.clear.frame(height: 1)
@@ -20,13 +22,18 @@ struct HomeView: View {
         .sheet(isPresented: $rulesOpen) { RulesSheet() }
     }
 
-    private func content(_ info: HomeInfo) -> some View {
+    private func content(_ info: HomeInfo, demoRecord: AttendanceRecord?, demoReadFailed: Bool) -> some View {
         // 1秒ごとに締切までの時間を出し直す（表示だけ。状態は QuestController が持つ）
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
             VStack(alignment: .leading, spacing: 0) {
                 greeting(info, now: now)
                 questCard(info, now: now).padding(.top, 24)
+                if services.deviceController != nil {
+                    attendanceCard(status: attendanceStatus(at: now, demoRecord: demoRecord,
+                                                            demoReadFailed: demoReadFailed))
+                        .padding(.top, 16)
+                }
                 levelSection(info).padding(.top, 32)
                 todaySection(info, now: now).padding(.top, 32)
                 hostEntry.padding(.top, 32)
@@ -36,6 +43,78 @@ struct HomeView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
+    }
+
+    private func attendanceStatus(at now: Date, demoRecord: AttendanceRecord?,
+                                  demoReadFailed: Bool) -> AppServices.AttendanceStatus {
+        if services.displayDemoMode {
+            if demoReadFailed { return .storageFailed }
+            if let record = demoRecord, JST.calendar.isDate(record.confirmedAt, inSameDayAs: now) {
+                if case .awarded(let recent) = services.demoAttendanceStatus, recent == record {
+                    return .awarded(record)
+                }
+                return .alreadyAwarded(record)
+            }
+            if case .storageFailed = services.demoAttendanceStatus { return .storageFailed }
+            return .unchecked
+        }
+        if case .checking = services.attendanceStatus { return .checking }
+        guard let date = services.attendanceStatusDate,
+              JST.calendar.isDate(date, inSameDayAs: now) else { return .unchecked }
+        return services.attendanceStatus
+    }
+
+    private func attendanceCard(status: AppServices.AttendanceStatus) -> some View {
+        let message: String
+        let buttonTitle: String?
+        let retry = services.displayDemoMode ? "登校したことにする" : "再試行"
+        switch status {
+        case .unchecked:
+            message = "未確認"
+            buttonTitle = services.displayDemoMode ? "登校したことにする" : "登校した"
+        case .checking:
+            message = "位置を確認中"
+            buttonTitle = nil
+        case .awarded(let record):
+            message = "\(JST.time(record.confirmedAt))に\(record.points)点を加点しました"
+            buttonTitle = nil
+        case .alreadyAwarded(let record):
+            message = "今日は加点済み（\(JST.time(record.confirmedAt))・\(record.points)点）"
+            buttonTitle = nil
+        case .locationFailed(.denied):
+            message = "位置情報が許可されていません。設定アプリで、このアプリの位置情報を許可してください。"
+            buttonTitle = nil
+        case .locationFailed(.missingUsageDescription):
+            message = "Info の設定が足りません"
+            buttonTitle = nil
+        case .locationFailed(.unavailable):
+            message = "位置を取得できませんでした。屋内の場合は、屋外に出て再試行してください。"
+            buttonTitle = retry
+        case .locationFailed(.insufficientAccuracy):
+            message = "位置を正確に取得できませんでした。"
+            buttonTitle = retry
+        case .locationFailed(.outside):
+            message = "大学の範囲外です。"
+            buttonTitle = retry
+        case .storageFailed:
+            message = "登校記録を読み書きできませんでした。"
+            buttonTitle = retry
+        }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("今日の登校").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.ink)
+            Text(message).font(.system(size: 14)).foregroundColor(Theme.sub)
+            if let buttonTitle {
+                PrimaryButton(title: buttonTitle, systemImage: "location", variant: .secondary) {
+                    if services.displayDemoMode { services.simulateAttendance() }
+                    else { services.checkAttendance() }
+                }
+                .padding(.top, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .kitCard()
     }
 
     // MARK: - あいさつ

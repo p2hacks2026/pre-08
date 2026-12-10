@@ -5,6 +5,22 @@ import Foundation
 final class AppServices: ObservableObject {
     enum Backend { case mock, device }
 
+    enum AttendanceStatus {
+        case unchecked, checking, awarded(AttendanceRecord), alreadyAwarded(AttendanceRecord)
+        case locationFailed(AttendanceLocator.Failure), storageFailed
+    }
+
+    private(set) var attendanceStatus: AttendanceStatus = .unchecked {
+        willSet { objectWillChange.send() }
+    }
+    private(set) var demoAttendanceStatus: AttendanceStatus = .unchecked {
+        willSet { objectWillChange.send() }
+    }
+    private(set) var attendanceStatusDate: Date?
+    private let attendance: AttendanceStore
+    private let locator = AttendanceLocator()
+    private var attemptedAttendanceInForeground = false
+
     let objectWillChange = ObservableObjectPublisher()
     let quest: any QuestControlling
     let ranking: RankingStore
@@ -39,6 +55,7 @@ final class AppServices: ObservableObject {
         ranking = store.ranking
         history = store.history
         demo = store.demo
+        attendance = AttendanceStore(directory: directory)
         featureFlags = store.flags
         switch backend {
         case .mock:
@@ -75,6 +92,80 @@ final class AppServices: ObservableObject {
     func rankingDidOpen() { device?.service.refreshRanking() }
     func open() { device?.open() }
     func close() { device?.close() }
-    func appDidEnterBackground() { device?.appDidEnterBackground() }
+    func appDidEnterBackground() {
+        device?.appDidEnterBackground()
+        attemptedAttendanceInForeground = false
+        cancelAttendanceCheck()
+    }
     func appWillEnterForeground() { device?.appWillEnterForeground() }
+
+    func checkAttendanceOnForeground() {
+        guard device != nil, !displayNickname.isEmpty, !displayDemoMode,
+              !attemptedAttendanceInForeground else { return }
+        attemptedAttendanceInForeground = true
+        checkAttendance(askPermission: false)
+    }
+
+    func checkAttendance(askPermission: Bool = true) {
+        guard let device, !displayDemoMode, !locator.isChecking else { return }
+        let now = Date()
+        attendanceStatusDate = now
+        do {
+            if let record = try attendance.record(on: now) {
+                attendanceStatus = .alreadyAwarded(record)
+                return
+            }
+        } catch {
+            attendanceStatus = .storageFailed
+            return
+        }
+        attendanceStatus = .unchecked
+        locator.check(askPermission: askPermission) { [weak self, weak device] result in
+            guard let self, let device, !self.displayDemoMode else { return }
+            let confirmedAt = Date()
+            self.attendanceStatusDate = confirmedAt
+            switch result {
+            case .success:
+                do {
+                    switch try self.attendance.checkIn(at: confirmedAt) {
+                    case .awarded(let record): self.attendanceStatus = .awarded(record)
+                    case .alreadyAwarded(let record): self.attendanceStatus = .alreadyAwarded(record)
+                    }
+                    device.refreshAttendanceXP()
+                } catch {
+                    self.attendanceStatus = .storageFailed
+                }
+            case .failure(let failure): self.attendanceStatus = .locationFailed(failure)
+            }
+        }
+        if locator.isChecking { attendanceStatus = .checking }
+    }
+
+    func simulateAttendance() {
+        guard let device, displayDemoMode else { return }
+        do {
+            switch try demo.checkIn(on: Date()) {
+            case .awarded(let record): demoAttendanceStatus = .awarded(record)
+            case .alreadyAwarded(let record): demoAttendanceStatus = .alreadyAwarded(record)
+            }
+            device.refreshAttendanceXP()
+        } catch {
+            demoAttendanceStatus = .storageFailed
+        }
+    }
+
+    func setDemoMode(_ enabled: Bool) {
+        quest.setDemoMode(enabled)
+        if displayDemoMode { cancelAttendanceCheck() }
+    }
+
+    func resetDemoData() {
+        quest.applyDemoStart()
+        demoAttendanceStatus = .unchecked
+    }
+
+    private func cancelAttendanceCheck() {
+        locator.cancel()
+        if case .checking = attendanceStatus { attendanceStatus = .unchecked }
+    }
 }

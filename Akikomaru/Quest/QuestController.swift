@@ -223,6 +223,19 @@ final class QuestController: ObservableObject, QuestControlling {
         if !service.nickname.isEmpty { service.foreground() }
     }
 
+    func refreshAttendanceXP() {
+        guard let store else { return }
+        if save({
+            if service.demo {
+                demoXP = try store.demo.load().totalXP
+            } else {
+                service.xp = try store.players.player()?.totalXP ?? baseXP
+            }
+        }), case .home = state {
+            showHome()
+        }
+    }
+
     private func nextOccurrence(at date: Date) -> Schedule.Occurrence {
         guard debugSchedule else { return Schedule.next(from: date) }
         let interval = Rules.debugSlotInterval
@@ -413,6 +426,7 @@ final class QuestController: ObservableObject, QuestControlling {
             let announced = service.priorCompletions
             save {
                 service.xp = try store.players.player()?.totalXP ?? baseXP
+                if metadata.isDemo { demoXP = try store.demo.load().totalXP }
                 try refreshHistory()
             }
             // 完成回数は sessionResults を受け取ってから知らせる。sessionResults が先に届き、自分の保存が

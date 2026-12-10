@@ -13,7 +13,10 @@ struct AkikomaruApp: App {
                 if let services {
                     ContentView()
                         .environmentObject(services)
-                        .onAppear { services.open() }
+                        .onAppear {
+                            services.open()
+                            if scenePhase == .active { services.checkAttendanceOnForeground() }
+                        }
                 } else if startupFailed {
                     VStack(spacing: 16) {
                         Text("アプリを起動できませんでした")
@@ -28,7 +31,10 @@ struct AkikomaruApp: App {
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .background { services?.appDidEnterBackground() }
-                if phase == .active { services?.appWillEnterForeground() }
+                if phase == .active {
+                    services?.appWillEnterForeground()
+                    services?.checkAttendanceOnForeground()
+                }
             }
         }
     }

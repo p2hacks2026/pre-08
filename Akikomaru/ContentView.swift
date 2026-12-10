@@ -4,6 +4,7 @@ import SwiftUI
 /// 初回起動（S00）か、タブのある画面か。ゲーム中（S02〜S10）は全画面で重ねる。
 struct ContentView: View {
     @EnvironmentObject private var services: AppServices
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var chrome = AppChrome()
     @State private var storageAlertVisible = false
 
@@ -35,6 +36,9 @@ struct ContentView: View {
         }
         .onAppear { storageAlertVisible = services.storageError != nil }
         .onChange(of: services.storageError) { storageAlertVisible = $0 != nil }
+        .onChange(of: services.quest.state == .onboarding) { onboarding in
+            if !onboarding && scenePhase == .active { services.checkAttendanceOnForeground() }
+        }
     }
 
     /// ゲームの画面を出すかどうかは状態だけで決まる（画面からは閉じない）
