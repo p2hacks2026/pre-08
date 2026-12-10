@@ -27,12 +27,15 @@ struct SearchingView: View {
             .accessibilityHidden(confirming)
 
             if confirming {
-                if info.isConfirmingLeave {
-                    ProgressView("確認中").padding(24).kitCard()
-                } else {
-                    LeaveConfirmDialog()
+                // if-else は文なので、まとめて Group に入れてから transition をかける。
+                Group {
+                    if info.isConfirmingLeave {
+                        ProgressView("確認中").padding(24).kitCard()
+                    } else {
+                        LeaveConfirmDialog()
+                    }
                 }
-                    .transition(.opacity)
+                .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: confirming)
