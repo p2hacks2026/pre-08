@@ -229,13 +229,14 @@ final class MockQuestController: ObservableObject, QuestControlling {
             switch script {
             case .completed: nextSteps = [.touch(bars[0], dots[0])]
             case .sameMark: nextSteps = [.touch(bars[0], bars[1])]
-            case .touchedQuestion: nextSteps = [.touch(bars[0], question!)]
+            // 台本の人数（3・5・7人）では「？」の人が必ずいる。いなければ台本を進めない。
+            case .touchedQuestion: nextSteps = question.map { [Step.touch(bars[0], $0)] } ?? []
             case .asQuestion:
-                playerID = question
-                nextSteps = [.touch(question!, dots[0])]
+                playerID = question ?? bars[0]
+                nextSteps = question.map { [Step.touch($0, dots[0])] } ?? []
             case .left: nextSteps = [.leave]
             case .livesOut:
-                nextSteps = bars.dropFirst().map { .touch(bars[0], $0) } + [.touch(bars[0], question!)]
+                nextSteps = bars.dropFirst().map { .touch(bars[0], $0) } + (question.map { [Step.touch(bars[0], $0)] } ?? [])
             case .noPair:
                 playerID = bars[1]
                 nextSteps = [.depart(dots[1]), .touch(bars[0], dots[0])]
