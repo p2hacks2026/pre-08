@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_akikomaru._tcp</string>
+		<string>_akikomaru._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>近くの端末と接続してクエストを始めるために使います。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>大学に登校したかを確かめるために、アプリを開いたときだけ位置を使います</string>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>クエスト中に近くの参加者との距離を測るために使います。</string>
+</dict>
+</plist>
