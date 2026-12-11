@@ -130,6 +130,7 @@ struct ChiebukuroView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var chrome: AppChrome
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var mode: Mode = .ask
     @State private var mineFilter: MineFilter = .all
     @State private var answerFilter: AnswerFilter = .all
@@ -200,6 +201,7 @@ struct ChiebukuroView: View {
             TextField("授業名・場所・キーワードで探す", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .focused($searchFocused)
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.faint) }
                     .accessibilityLabel("検索をクリア")
@@ -208,6 +210,9 @@ struct ChiebukuroView: View {
         .padding(.horizontal, 16)
         .frame(height: 48)
         .kitCard(radius: 16)
+        // 文字の行だけでなく、枠の中のどこを押しても入力できるようにする
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onTapGesture { searchFocused = true }
     }
 
     // MARK: 質問する
