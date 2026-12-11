@@ -7,7 +7,6 @@ struct HostBoardView: View {
     @EnvironmentObject private var services: AppServices
     @State private var filter: FrontendSamples.Category?
     @State private var keyword = ""
-    @FocusState private var keywordFocused: Bool
     @State private var pendingDeletion: UUID?
 
     /// 読み込めないときは nil（自分の募集が黙って消えたように見せないため、画面に知らせる）
@@ -33,14 +32,10 @@ struct HostBoardView: View {
                         .font(.system(size: 16))
                         .submitLabel(.search)
                         .onSubmit { chrome.toast("検索はプロトタイプでは使えません") }
-                        .focused($keywordFocused)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 48)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
-                // 文字の行だけでなく、枠の中のどこを押しても入力できるようにする
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .onTapGesture { keywordFocused = true }
                 .padding(.top, 24)
 
                 ScrollView(.horizontal, showsIndicators: false) {

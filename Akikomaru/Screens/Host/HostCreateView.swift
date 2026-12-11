@@ -125,22 +125,10 @@ struct HostCreateView: View {
 
 private extension View {
     func inputBox() -> some View {
-        modifier(InputBox())
-    }
-}
-
-/// 白い枠の入力欄。文字の行だけでなく、枠の中のどこを押しても入力できるようにする。
-private struct InputBox: ViewModifier {
-    @FocusState private var focused: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .focused($focused)
+        self
             .font(.system(size: 16))
             .padding(.horizontal, 16)
             .frame(height: 52)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .onTapGesture { focused = true }
     }
 }
