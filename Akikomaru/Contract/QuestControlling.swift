@@ -53,6 +53,7 @@ struct ResultInfo: Codable, Equatable, Sendable {
     let partners: [PartnerSummary]
     // 仮の結果（§5.8）かどうか。§6への追記は文書の回で行う。
     let isProvisional: Bool
+    var myProfile: [String: String]? = nil
 }
 
 @MainActor

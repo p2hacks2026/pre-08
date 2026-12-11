@@ -46,12 +46,13 @@ extension JSONStore {
     }
 
     func update<Output>(defaultValue: @autoclosure () -> Value,
+                        shouldSave: (Output) -> Bool = { _ in true },
                         _ change: (inout Value) throws -> Output) throws -> Output {
         storeLock.lock()
         defer { storeLock.unlock() }
         var value = try load() ?? defaultValue()
         let output = try change(&value)
-        try save(value)
+        if shouldSave(output) { try save(value) }
         return output
     }
 }
@@ -61,6 +62,8 @@ struct StoredData: Codable {
     var history: [HistoryEntry] = []
     var importedScores: [String: ScoreEntry] = [:]
     var flags = FeatureFlags()
+    var sharedSessionIDs: Set<String>?
+    var attendance: [String: AttendanceRecord]?
 
     static func file(in directory: URL) -> JSONStore<StoredData> {
         JSONStore(directory: directory, filename: "store.json")
