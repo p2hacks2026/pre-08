@@ -55,9 +55,6 @@ struct OnboardingView: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .stroke(focused ? Theme.accent : Theme.line, lineWidth: focused ? 2 : 1)
                         )
-                        // 入力欄の文字の行だけでなく、白い枠の中のどこを押しても入力できるようにする
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .onTapGesture { focused = true }
                     Text("ほかの参加者の画面に出ます。あとからプロフィール設定で変えられます。")
                         .font(.system(size: 12))
                         .foregroundColor(Theme.sub)
