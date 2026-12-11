@@ -18,10 +18,14 @@ final class SampleDataTests: XCTestCase {
         XCTAssertEqual(SampleData.nearestAssignment(in: unsorted, now: nearest.dueAt), nearest)
         XCTAssertNil(SampleData.nearestAssignment(in: [past], now: now))
 
-        // 締切は固定の日付なので、日がたつと次のサンプルに切り替わる
-        let nextDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-12T09:00:00Z"))
-        XCTAssertEqual(SampleData.nearestAssignment(now: nextDay)?.title, "中間テスト")
-        let afterAll = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-02-01T00:00:00Z"))
-        XCTAssertNil(SampleData.nearestAssignment(now: afterAll))
+        // 締切はその日から数えるので、いつ開いても翌日 23:59（JST）の締切が最も近い
+        for iso in ["2026-12-11T14:59:59Z", "2026-12-11T15:00:00Z", "2027-02-01T00:00:00Z"] {
+            let day = try XCTUnwrap(ISO8601DateFormatter().date(from: iso))
+            let first = try XCTUnwrap(SampleData.nearestAssignment(now: day))
+            XCTAssertEqual(first.title, "レポート2")
+            XCTAssertTrue(first.dueAt > day)
+            XCTAssertLessThanOrEqual(first.dueAt.timeIntervalSince(day), 48 * 3600)
+            XCTAssertEqual(SampleData.assignments(now: day).count, 5)
+        }
     }
 }
