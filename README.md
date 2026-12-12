@@ -39,6 +39,13 @@ SwiftのNearby Interactionを活用することで、参加者同士のスマー
 
 
 ## スクリーンショット(任意)
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/dce8dc96-9261-4b12-8fda-013c43360d8e" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/405f31d9-f28e-42d0-b736-3bec33d13094" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/b7b0d25f-0a5a-4f9d-ac78-f7b440a01b71" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/c1be4f40-e3d2-4b01-8892-447fd3442e66" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/606a8256-18ee-4b73-8319-742671e93233" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/d2b6960c-f625-4621-8579-7556d4069d7c" />
+<img width="117" height="253.2" alt="image" src="https://github.com/user-attachments/assets/a2128056-37e7-4d19-b0ce-4c5619add265" />
 
 
 ## 開発体制
