@@ -7,17 +7,24 @@ struct HomeView: View {
     @EnvironmentObject private var chrome: AppChrome
     @State private var rulesOpen = false
 
+    private static let scrollSpace = "homeScroll"
+
     var body: some View {
         ScrollView {
-            if case .home(let info) = services.quest.state {
-                let demoData = services.displayDemoMode ? (try? services.demo.load()) : nil
-                let demoRecord = demoData?.attendance?[Attendance.dayKey(for: Date())]
-                content(info, demoRecord: demoRecord, demoReadFailed: services.displayDemoMode && demoData == nil)
-            } else {
-                // ゲームの画面を出しているあいだ（裏側）は直前の内容を出さない
-                Color.clear.frame(height: 1)
+            VStack(spacing: 0) {
+                // スクロールの向きを見て、上の「あきこまーる！」を引っ込める
+                ScrollOffsetProbe(space: Self.scrollSpace)
+                if case .home(let info) = services.quest.state {
+                    let demoData = services.displayDemoMode ? (try? services.demo.load()) : nil
+                    let demoRecord = demoData?.attendance?[Attendance.dayKey(for: Date())]
+                    content(info, demoRecord: demoRecord, demoReadFailed: services.displayDemoMode && demoData == nil)
+                } else {
+                    // ゲームの画面を出しているあいだ（裏側）は直前の内容を出さない
+                    Color.clear.frame(height: 1)
+                }
             }
         }
+        .modifier(ScrollDirectionReader(space: Self.scrollSpace, hidden: $chrome.homeTitleHidden))
         .background(Theme.bg.ignoresSafeArea())
         .sheet(isPresented: $rulesOpen) { RulesSheet() }
     }
