@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 質問箱！（仮）（学内の質問掲示板）と、右上のベルから開くお知らせ。
+// 質問箱！（学内の質問掲示板）と、右上のベルから開くお知らせ。
 // 保存と端末どうしの同期は QuestionBoardService（PR 24）が持つ。画面は読むのと、操作を渡すだけ。
 // スマホの通知としては届かない。アプリの中のお知らせだけ。
 
@@ -124,7 +124,7 @@ struct InboxView: View {
 
 // MARK: - 一覧
 
-/// 質問箱！（仮）。いちばん上に検索。その下のタブで「質問する」と「回答する」を切り替える。
+/// 質問箱！。いちばん上に検索。その下のタブで「質問する」と「回答する」を切り替える。
 /// 質問する：質問の投稿と、自分の質問のふりかえり。回答する：ほかの人の受付中の質問に答える。
 struct ChiebukuroView: View {
     @EnvironmentObject private var services: AppServices
@@ -189,7 +189,7 @@ struct ChiebukuroView: View {
             .padding(.bottom, 32)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("質問箱！（仮）")
+        .navigationTitle("質問箱！")
         .navigationBarTitleDisplayMode(.inline)
         .confirmBoardDeletion($pendingDeletion, delete: deletePost)
     }

@@ -10,7 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "ホーム"
         case .host: return "募集"
-        case .chiebukuro: return "質問箱！（仮）"
+        case .chiebukuro: return "質問箱！"
         case .ranking: return "ランキング"
         case .profile: return "プロフィール"
         }
@@ -30,7 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "あきこまーる！"
         case .host: return "ホストの掲示板"
-        case .chiebukuro: return "質問箱！（仮）"
+        case .chiebukuro: return "質問箱！"
         case .ranking: return "ランキング"
         case .profile: return "プロフィール"
         }
@@ -61,6 +61,8 @@ final class AppChrome: ObservableObject {
     @Published var tab: AppTab = .home
     @Published var paths: [AppTab: [Route]] = [:]
     @Published var drawerOpen = false
+    /// ホームを下にスクロールしたら上の「あきこまーる！」を引っ込める（上にスクロールで戻す）
+    @Published var homeTitleHidden = false
     @Published var toastText: String?
 
     private var toastTask: Task<Void, Never>?

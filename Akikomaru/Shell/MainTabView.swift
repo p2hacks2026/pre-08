@@ -52,6 +52,12 @@ private struct TabStack: View {
                         }
                         .accessibilityLabel("メニュー")
                     }
+                    if tab == .home {
+                        // ホームのタイトルはスクロールで引っ込む（メニューとベルはそのまま）
+                        ToolbarItem(placement: .principal) {
+                            CollapsingTitle(text: tab.navigationTitle, hidden: chrome.homeTitleHidden)
+                        }
+                    }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         BellButton(unread: services.questionBoard.unreadCount) { chrome.push(.inbox) }
                     }
