@@ -43,7 +43,8 @@ struct SearchInfo: Codable, Equatable, Sendable {
 typealias OutcomeInfo = TouchOutcome
 
 struct ResultInfo: Codable, Equatable, Sendable {
-    let role: Role
+    // 仮の結果では、開始時に隠されていた役は未確定のまま表示する。
+    let role: Role?
     let reason: FinishReason
     let breakdown: PointBreakdown
     let total: Int
@@ -52,6 +53,7 @@ struct ResultInfo: Codable, Equatable, Sendable {
     let partners: [PartnerSummary]
     // 仮の結果（§5.8）かどうか。§6への追記は文書の回で行う。
     let isProvisional: Bool
+    var myProfile: [String: String]? = nil
 }
 
 @MainActor
