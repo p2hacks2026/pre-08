@@ -16,15 +16,15 @@ struct RankingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 periodHeader
-                if ranked.count >= 3 {
-                    podium(ranked).padding(.top, 24)
-                }
                 if case .failure = scores {
                     Text("ランキングを読み込めませんでした").foregroundColor(Theme.sub).padding(.top, 16)
                 } else if ranked.isEmpty {
                     Text("今週の得点はまだありません").foregroundColor(Theme.sub).padding(.top, 16)
-                } else if ranked.count != 3 {
-                    list(ranked).padding(.top, 16)
+                } else {
+                    podium(ranked).padding(.top, 24)
+                    if ranked.count > 3 {
+                        list(ranked).padding(.top, 16)
+                    }
                 }
                 syncCard.padding(.top, 16)
                 rewardsLink.padding(.top, 16)
@@ -65,29 +65,36 @@ struct RankingView: View {
 
     // MARK: - 表彰台
 
+    /// 上位3人を表彰台に並べる（左から2位・1位・3位）。段の数字は順位なので、同点なら同じ数字になる。
+    /// 3人に満たないときは空いた段を残す。
     private func podium(_ ranked: [Ranking.Row]) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            podiumColumn(ranked[1], avatar: 48, height: 64, tile: .sky)
-            podiumColumn(ranked[0], avatar: 64, height: 96, tile: nil)
-            podiumColumn(ranked[2], avatar: 48, height: 48, tile: .sun)
+        let at: (Int) -> Ranking.Row? = { i in i < ranked.count ? ranked[i] : nil }
+        return HStack(alignment: .bottom, spacing: 8) {
+            podiumColumn(at(1), place: 2)
+            podiumColumn(at(0), place: 1)
+            podiumColumn(at(2), place: 3)
         }
     }
 
-    private func podiumColumn(_ item: Ranking.Row, avatar: CGFloat, height: CGFloat, tile: Tile?) -> some View {
-        VStack(spacing: 4) {
-            AvatarView(name: item.nickname, size: avatar)
-            Text(item.nickname + (isMe(item) ? "（あなた）" : ""))
-                .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.ink).lineLimit(1)
-            Text("\(item.points) pt").font(.num(16, weight: .bold)).foregroundColor(Theme.ink).padding(.top, 4)
-            Text("\(item.rank)")
-                .font(.num(24, weight: .semibold))
+    private func podiumColumn(_ item: Ranking.Row?, place: Int) -> some View {
+        let medal = Medal(place: place)
+        return VStack(spacing: 4) {
+            if let item {
+                if place == 1 {
+                    Image(systemName: "crown.fill").font(.system(size: 18)).foregroundColor(medal.color)
+                }
+                AvatarView(name: item.nickname, size: place == 1 ? 56 : 48)
+                Text(item.nickname + (isMe(item) ? "（あなた）" : ""))
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(Theme.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Text("\(item.points) pt").font(.num(14, weight: .bold)).foregroundColor(Theme.sub)
+            }
+            Text(item.map { "\($0.rank)" } ?? "")
+                .font(.num(24, weight: .bold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .background(
-                    TopRounded(radius: 16)
-                        .fill(tile.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(Theme.accentGradient))
-                )
+                .frame(height: medal.height)
+                .background(TopRounded(radius: 12).fill(item == nil ? Theme.line : medal.color))
                 .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
@@ -164,6 +171,20 @@ struct RankingView: View {
                 .kitCard()
         }
         .buttonStyle(.tap)
+    }
+}
+
+/// 表彰台の金・銀・銅
+private struct Medal {
+    var color: Color
+    var height: CGFloat
+
+    init(place: Int) {
+        switch place {
+        case 1: (color, height) = (Color(hex: 0xF5B82E), 96)
+        case 2: (color, height) = (Color(hex: 0xAEB6C8), 72)
+        default: (color, height) = (Color(hex: 0xD08A5A), 56)
+        }
     }
 }
 
