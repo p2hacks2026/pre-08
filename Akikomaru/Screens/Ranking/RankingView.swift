@@ -16,15 +16,15 @@ struct RankingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 periodHeader
-                if ranked.count >= 3 {
-                    podium(ranked).padding(.top, 24)
-                }
                 if case .failure = scores {
                     Text("ランキングを読み込めませんでした").foregroundColor(Theme.sub).padding(.top, 16)
                 } else if ranked.isEmpty {
                     Text("今週の得点はまだありません").foregroundColor(Theme.sub).padding(.top, 16)
-                } else if ranked.count != 3 {
-                    list(ranked).padding(.top, 16)
+                } else {
+                    podium(ranked).padding(.top, 24)
+                    if ranked.count > 3 {
+                        list(ranked).padding(.top, 16)
+                    }
                 }
                 syncCard.padding(.top, 16)
                 rewardsLink.padding(.top, 16)
@@ -65,30 +65,64 @@ struct RankingView: View {
 
     // MARK: - 表彰台
 
+    /// 上位3人を表彰台に並べる（左から2位・1位・3位）。段の数字は順位なので、同点なら同じ数字になる。
+    /// 3人に満たないときは空いた段を残す。
     private func podium(_ ranked: [Ranking.Row]) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            podiumColumn(ranked[1], avatar: 48, height: 64, tile: .sky)
-            podiumColumn(ranked[0], avatar: 64, height: 96, tile: nil)
-            podiumColumn(ranked[2], avatar: 48, height: 48, tile: .sun)
+        let at: (Int) -> Ranking.Row? = { i in i < ranked.count ? ranked[i] : nil }
+        return VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 6) {
+                podiumColumn(at(1), place: 2)
+                podiumColumn(at(0), place: 1)
+                podiumColumn(at(2), place: 3)
+            }
+            // 表彰台の床
+            Capsule().fill(Theme.line).frame(height: 6).padding(.horizontal, -4)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .kitCard()
     }
 
-    private func podiumColumn(_ item: Ranking.Row, avatar: CGFloat, height: CGFloat, tile: Tile?) -> some View {
-        VStack(spacing: 4) {
-            AvatarView(name: item.nickname, size: avatar)
-            Text(item.nickname + (isMe(item) ? "（あなた）" : ""))
-                .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.ink).lineLimit(1)
-            Text("\(item.points) pt").font(.num(16, weight: .bold)).foregroundColor(Theme.ink).padding(.top, 4)
-            Text("\(item.rank)")
-                .font(.num(24, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .background(
-                    TopRounded(radius: 16)
-                        .fill(tile.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(Theme.accentGradient))
-                )
-                .padding(.top, 4)
+    private func podiumColumn(_ item: Ranking.Row?, place: Int) -> some View {
+        let medal = Medal(place: place)
+        let avatar: CGFloat = place == 1 ? 64 : 52
+        return VStack(spacing: 0) {
+            if let item {
+                if place == 1 {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(medal.gradient)
+                        .padding(.bottom, 4)
+                }
+                AvatarView(name: item.nickname, size: avatar)
+                    .padding(3)
+                    .background(Circle().fill(medal.gradient))
+                Text(item.nickname + (isMe(item) ? "（あなた）" : ""))
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(Theme.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.top, 8)
+                Text("\(item.points) pt").font(.num(15, weight: .bold)).foregroundColor(medal.deep)
+                    .padding(.top, 2)
+            } else {
+                Circle().fill(Theme.soft).frame(width: avatar, height: avatar)
+                Text("—").font(.system(size: 13)).foregroundColor(Theme.faint).padding(.top, 8)
+            }
+            // 段。上の面を明るくして立体に見せる
+            VStack(spacing: 0) {
+                TopRounded(radius: 10)
+                    .fill(medal.top)
+                    .frame(height: 10)
+                Text("\(item?.rank ?? place)")
+                    .font(.num(place == 1 ? 40 : 32, weight: .heavy))
+                    .foregroundColor(.white)
+                    .shadow(color: medal.deep.opacity(0.4), radius: 0, x: 0, y: 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Rectangle().fill(medal.gradient))
+            }
+            .frame(height: medal.height)
+            .opacity(item.map { _ in 1 } ?? 0.45)
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -164,6 +198,35 @@ struct RankingView: View {
                 .kitCard()
         }
         .buttonStyle(.tap)
+    }
+}
+
+/// 表彰台の金・銀・銅
+private struct Medal {
+    var top: Color
+    var light: Color
+    var base: Color
+    var deep: Color
+    var height: CGFloat
+
+    init(place: Int) {
+        switch place {
+        case 1: self.init(0xFFE9A8, 0xFFD45C, 0xF5AE1E, 0xC98500, 132)
+        case 2: self.init(0xF1F3F8, 0xD5DAE5, 0xA9B2C6, 0x7C869C, 100)
+        default: self.init(0xFAD8BF, 0xEBAA7C, 0xCC7A45, 0x9E5427, 76)
+        }
+    }
+
+    private init(_ top: UInt32, _ light: UInt32, _ base: UInt32, _ deep: UInt32, _ height: CGFloat) {
+        self.top = Color(hex: top)
+        self.light = Color(hex: light)
+        self.base = Color(hex: base)
+        self.deep = Color(hex: deep)
+        self.height = height
+    }
+
+    var gradient: LinearGradient {
+        LinearGradient(colors: [light, base], startPoint: .top, endPoint: .bottom)
     }
 }
 
