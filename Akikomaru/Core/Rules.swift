@@ -6,11 +6,24 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let minimumPlayers = 2
     public static let floors = [1, 3]
     public static let demoStartXP = 25
+    public static let maximumProfileTags = 5
+    /// ニックネームの最大文字数（オンボーディングと同じ）
+    public static let maximumNicknameLength = 12
+    public static let maximumProfileTagLength = 20
+    public static let maximumProfileBioLength = 200
+
     public static let demoBarName = "みのり"
     public static let demoDotName = "しんのすけ"
     // 仕様外: デモは台本の3人（棒・丸・「？」）まで。
     public static let demoMaxPlayers = 3
     public static let timeZoneIdentifier = "Asia/Tokyo"
+    public static let hopeURL = URL(string: "https://hope.fun.ac.jp/my/")!
+
+    /// 天気の出典（Open-Meteo、CC BY 4.0）。画面に出典とライセンスのリンクを出す。
+    public enum Weather {
+        public static let sourceURL = URL(string: "https://open-meteo.com/")!
+        public static let licenseURL = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+    }
     // ランキングの週は月曜0:00（JST）から。Calendar の曜日番号で 1 = 日曜、2 = 月曜。
     public static let weekStartWeekday = 2
     public static let entryLeadTime: TimeInterval = 60
@@ -23,6 +36,21 @@ public struct Rules: Codable, Equatable, Sendable {
     public static let disconnectGrace: TimeInterval = 60
     public static let firstLevel = 1
     public static let xpPerPoint = 1
+
+    public enum Attendance {
+        public static let latitude = 41.8419825
+        public static let longitude = 140.7670632
+        public static let radius = 300.0
+        public static let maximumAccuracy = 100.0
+        public static let maximumLocationAge: TimeInterval = 60
+        public static let locationTimeout: TimeInterval = 15
+
+        static let firstClassCutoff: (hour: Int, minute: Int, points: Int) = (9, 0, 10)
+        static let laterBands: [(hour: Int, minute: Int, points: Int)] = [
+            (9, 30, 5), (10, 30, 4), (11, 30, 3), (12, 30, 2)
+        ]
+        static let remainingPoints = 1
+    }
     private static let levelCoefficient = 5
     private static let levelOffset = 4
     static let bonusNumerator = 3
@@ -55,12 +83,16 @@ public struct Rules: Codable, Equatable, Sendable {
     static let invitationTimeout: TimeInterval = 10
     static let reconnectInterval: TimeInterval = 2
     static let maximumPlayers = 4
+    // MCSession は親機を含めて最大8台。
+    static let maximumPracticePlayers = 8
     // 仕様外: 手動開始を押してから、ほかの端末の予告や start を待つ時間（同時押しの調停用）。
     static let startAnnouncementWait: TimeInterval = 1
     // 仕様外: 手動開始で lineup を送ってから lineupAck を待つ時間。
     static let manualAckWindow: TimeInterval = 1
     // 仕様外: 親機が開始までと終わりまでの残り秒数を配る間隔。各端末は表示をこれに合わせる。
     static let clockSyncInterval: TimeInterval = 5
+    // 仕様外: 本人の結果を保存できなかったとき、親機に問い合わせ直す間隔。
+    static let resultRetryInterval: TimeInterval = 5
     public var partnerSelection: PartnerSelection = .nearest
 
     public enum PartnerSelection: String, Codable, Sendable { case nearest }

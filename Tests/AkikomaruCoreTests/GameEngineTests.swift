@@ -62,6 +62,19 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(round[id].points.total, total, file: file, line: line)
     }
 
+    func testMatchingFacultyAndTagAwardTwoCommonItems() throws {
+        let bar = Participant(nickname: "A", profile: ProfileFields(faculty: "情報", grade: "1年",
+                                                                     bio: "同じひとこと", tags: ["ゲーム"]).sharedProfile)
+        let dot = Participant(nickname: "B", profile: ProfileFields(faculty: "情報", grade: "2年",
+                                                                     bio: "同じひとこと", tags: ["ゲーム"]).sharedProfile)
+        var rng = SeededGenerator()
+        let engine = try GameEngine(participants: [bar, dot], kind: .realtime, startedAt: start, rng: &rng)
+        var game = Round(engine: engine, lineup: [bar, dot])
+        game.touch(bar.id, dot.id)
+        XCTAssertEqual(game[bar.id].points.commonBonus, 10)
+        XCTAssertEqual(game[dot.id].points.commonBonus, 10)
+    }
+
     func testU1_questionAndDot() throws {
         var game = try round(3)
         let question = game.ids(.question)[0]
@@ -601,6 +614,22 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(Rules.Slot(hour: 9, minute: 10).hasTimeBonus)
         XCTAssertTrue(Rules.Slot(hour: 18, minute: 0).hasTimeBonus)
         XCTAssertFalse(Rules.Slot(hour: 9, minute: 40).hasTimeBonus)
+    }
+
+    func testPracticeDemoCastsEightPlayersWithoutScriptedNames() throws {
+        var rng = SeededGenerator()
+        let lineup = (1...Rules.maximumPracticePlayers).map { Participant(nickname: "player-\($0)") }
+        let game = try GameEngine(participants: lineup, kind: .manual, startedAt: start,
+                                  isDemo: true, scriptedDemo: false, rng: &rng)
+        XCTAssertTrue(game.isDemo)
+        XCTAssertEqual(game.players.values.filter { $0.role == .bar }.count, 4)
+        XCTAssertEqual(game.players.values.filter { $0.role == .dot }.count, 4)
+        XCTAssertTrue(game.players.values.allSatisfy { $0.startingXP == Rules.demoStartXP })
+        let host = try XCTUnwrap(lineup.first?.id)
+        let peers = lineup.dropFirst().map(\.id)
+        XCTAssertNil(QuestFlow.confirmedParticipants(host: host, candidates: peers, acknowledgements: Set(peers)))
+        XCTAssertEqual(QuestFlow.confirmedParticipants(host: host, candidates: peers, acknowledgements: Set(peers),
+                                                       maximumPlayers: Rules.maximumPracticePlayers)?.count, 8)
     }
 
     func testDemoLineupProblemsAreReportedInsteadOfCastingAsQuestion() {

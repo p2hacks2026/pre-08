@@ -23,7 +23,49 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try restarted.player(), first)
         XCTAssertEqual(try restarted.loadOrCreate(nickname: "別の名前"), first)
         XCTAssertEqual(first.profile, SampleData.profile(for: Rules.demoDotName))
-        XCTAssertTrue(first.profile.values.contains("数学総合演習Ⅰ落単"))
+        XCTAssertEqual(first.profile, ["タグ:数学総合演習Ⅰ落単": "1"])
+    }
+
+    func testProfileUpdateSurvivesReloadAndInvalidUpdatePreservesSavedFields() throws {
+        let store = PlayerStore(directory: directory)
+        let old = try store.loadOrCreate(nickname: "学生")
+        let edited = ProfileFields(faculty: " 情報 ", grade: " 2年 ", bio: " こんにちは\n", tags: [" ボードゲーム "])
+        let saved = try store.updateProfile(edited)
+        let restarted = try XCTUnwrap(PlayerStore(directory: directory).player())
+        XCTAssertEqual(restarted.id, old.id)
+        XCTAssertEqual(restarted.nickname, old.nickname)
+        XCTAssertEqual(restarted.totalXP, old.totalXP)
+        XCTAssertEqual(restarted.profileFields, saved)
+        XCTAssertEqual(saved, ProfileFields(faculty: "情報", grade: "2年", bio: "こんにちは", tags: ["ボードゲーム"]))
+        XCTAssertEqual(restarted.profile, ["学部": "情報", "学年": "2年", "タグ:ボードゲーム": "1"])
+
+        let tooMany = (0...Rules.maximumProfileTags).map { "タグ\($0)" }
+        XCTAssertThrowsError(try store.updateProfile(ProfileFields(tags: tooMany)))
+        XCTAssertEqual(try store.player(), restarted)
+    }
+
+    func testLegacyProfileWithoutBioDecodesAndMigrates() throws {
+        let file = StoredData.file(in: directory)
+        let id = UUID()
+        for (legacy, expected) in [("数学総合演習Ⅰ落単", ["タグ:数学総合演習Ⅰ落単": "1"]), ("", [:])] {
+            try file.save(StoredData(player: Player(id: id, nickname: "学生",
+                                                    profile: ["共通点": legacy], totalXP: 25)))
+            let store = PlayerStore(directory: directory)
+            let player = try XCTUnwrap(store.player())
+            XCTAssertEqual(player.profile, expected)
+            XCTAssertEqual(player.profileFields.bio, "")
+            XCTAssertEqual(player.totalXP, 25)
+            XCTAssertEqual(try store.loadOrCreate(nickname: "別の名前").profile, expected)
+        }
+    }
+
+    func testInitialProfileForDemoNamesAndOtherPlayers() throws {
+        let tag = "数学総合演習Ⅰ落単"
+        for (nickname, tags) in [(Rules.demoBarName, [tag]), (Rules.demoDotName, [tag]), ("学生", [])] {
+            let store = PlayerStore(directory: directory.appendingPathComponent(nickname))
+            let player = try store.loadOrCreate(nickname: nickname)
+            XCTAssertEqual(player.profileFields, ProfileFields(tags: tags))
+        }
     }
 
     func testCancelledAndLeftSessionsAppearInHistory() throws {

@@ -1,6 +1,12 @@
 import Foundation
 
 enum QuestFlow {
+    static func profileForHello(sentProfile: [String: String]?, inRound: Bool,
+                                loadProfile: () -> [String: String]) -> [String: String] {
+        if inRound, let sentProfile { return sentProfile }
+        return loadProfile()
+    }
+
     static func cancelled(now: Date, deadline: Date, committed: Bool) -> Bool {
         !committed && now.timeIntervalSince(deadline) >= Rules.startReceiptLimit
     }
@@ -9,9 +15,10 @@ enum QuestFlow {
         now.timeIntervalSince(deadline) < Rules.lineupAckWindow
     }
 
-    static func confirmedParticipants(host: PlayerID, candidates: [PlayerID], acknowledgements: Set<PlayerID>) -> Set<PlayerID>? {
+    static func confirmedParticipants(host: PlayerID, candidates: [PlayerID], acknowledgements: Set<PlayerID>,
+                                      maximumPlayers: Int = Rules.maximumPlayers) -> Set<PlayerID>? {
         let confirmed = Set(candidates).intersection(acknowledgements).union([host])
-        return (Rules.minimumPlayers...Rules.maximumPlayers).contains(confirmed.count) ? confirmed : nil
+        return (Rules.minimumPlayers...maximumPlayers).contains(confirmed.count) ? confirmed : nil
     }
 
     static func expired(since: TimeInterval?, now: TimeInterval) -> Bool {
@@ -196,7 +203,8 @@ struct HostLineup: Equatable {
 
     mutating func withdraw(_ player: PlayerID) { acks[player] = nil }
 
-    func confirmed(host: PlayerID) -> Set<PlayerID>? {
-        QuestFlow.confirmedParticipants(host: host, candidates: candidates, acknowledgements: Set(acks.keys))
+    func confirmed(host: PlayerID, maximumPlayers: Int = Rules.maximumPlayers) -> Set<PlayerID>? {
+        QuestFlow.confirmedParticipants(host: host, candidates: candidates, acknowledgements: Set(acks.keys),
+                                        maximumPlayers: maximumPlayers)
     }
 }
